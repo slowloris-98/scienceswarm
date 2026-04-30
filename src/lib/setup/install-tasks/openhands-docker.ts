@@ -370,6 +370,8 @@ export const openhandsDockerTask: InstallTask = {
       const bundledApp = installBundledMacApp("Docker.app");
       if (bundledApp.installed) {
         yield { status: "running", detail: "Installed bundled Docker Desktop app." };
+      }
+      if (bundledApp.installed || bundledApp.path) {
         dockerCli = await resolveDockerCli();
       }
     }
@@ -446,11 +448,15 @@ export const openhandsDockerTask: InstallTask = {
           maxOutputChars: 20_000,
         });
         if (!load.ok) {
+          const error = `docker load ${archive} failed: ${cleanProcessOutput(load.stderr || load.stdout)}`;
+          if (offlineRuntimeOnly()) {
+            yield { status: "failed", error };
+            return;
+          }
           yield {
-            status: "failed",
-            error: `docker load ${archive} failed: ${cleanProcessOutput(load.stderr || load.stdout)}`,
+            status: "running",
+            detail: `${error}; falling back to docker pull.`,
           };
-          return;
         }
       }
     }

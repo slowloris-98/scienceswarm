@@ -171,6 +171,8 @@ export const ollamaGemmaTask: InstallTask = {
       const bundledApp = installBundledMacApp("Ollama.app");
       if (bundledApp.installed) {
         yield { status: "running", detail: "Installed bundled Ollama app." };
+      }
+      if (bundledApp.installed || bundledApp.path) {
         cli = await resolveOllamaCli();
       }
     }

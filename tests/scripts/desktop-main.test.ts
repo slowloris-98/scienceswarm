@@ -163,6 +163,28 @@ describe("desktop main", () => {
     }
   });
 
+  it("ignores an explicit offline runtime path when its manifest is missing", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "scienceswarm-offline-missing-"));
+    try {
+      const app = {
+        getPath(name: string) {
+          return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
+        },
+      };
+
+      expect(resolveDesktopOfflineRuntimeDir("/tmp/app.asar", {
+        SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: root,
+      } as unknown as NodeJS.ProcessEnv)).toBeNull();
+      expect(resolveDesktopRuntimeEnv(app, {
+        SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: root,
+      } as unknown as NodeJS.ProcessEnv, "/tmp/app.asar")).not.toHaveProperty(
+        "SCIENCESWARM_DESKTOP_OFFLINE_ONLY",
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it("reports setup as the returning-user start url in desktop diagnostics", () => {
     expect(resolveDesktopDiagnostics({
       getPath(name: string) {

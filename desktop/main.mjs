@@ -48,7 +48,9 @@ export function resolveDesktopRuntimeEnv(app, env = process.env, root = projectR
 
 export function resolveDesktopOfflineRuntimeDir(root = projectRoot, env = process.env) {
   const configured = env.SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR?.trim();
-  if (configured) return configured;
+  if (configured) {
+    return existsSync(path.join(configured, "manifest.json")) ? configured : null;
+  }
 
   const candidate = path.join(
     root.replace(/\.asar(?=$|[\\/])/, ".asar.unpacked"),

@@ -105,7 +105,7 @@ export function createDesktopPackageBuildConfig(rootBuild = {}, options = {}) {
     asarUnpack: [
       ...new Set([
         ...(Array.isArray(buildConfig.asarUnpack) ? buildConfig.asarUnpack : []),
-        "desktop/offline-runtime/**",
+        ...(options.includeOfflineRuntime ? ["desktop/offline-runtime/**"] : []),
       ]),
     ],
     ...(buildConfig.mac || options.disableMacSigning

@@ -233,11 +233,6 @@ ensure_docker_runtime() {
   fi
 
   start_docker_if_needed "$docker_bin" || return 0
-  if skip_openhands_pull; then
-    warn "Skipping OpenHands image download because SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS or SCIENCESWARM_SKIP_OPENHANDS_PULL is set."
-    ok "Docker runtime ready"
-    return 0
-  fi
   if ! "$docker_bin" image inspect "$OPENHANDS_IMAGE" >/dev/null 2>&1; then
     local offline_dir
     offline_dir="$(offline_runtime_dir || true)"
@@ -246,6 +241,11 @@ ensure_docker_runtime() {
       "$docker_bin" load -i "$offline_dir/docker-images/openhands.tar" >/dev/null \
         || warn "Bundled OpenHands image load failed."
     fi
+  fi
+  if skip_openhands_pull; then
+    warn "Skipping OpenHands image download because SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS or SCIENCESWARM_SKIP_OPENHANDS_PULL is set."
+    ok "Docker runtime ready"
+    return 0
   fi
   if ! "$docker_bin" image inspect "$OPENHANDS_IMAGE" >/dev/null 2>&1; then
     if offline_runtime_only; then

@@ -134,11 +134,14 @@ function copyAppIfPresent(sourcePath, destinationRoot) {
   return path.relative(destinationRoot, destination);
 }
 
-function saveDockerImage({ image, outputPath }) {
-  const docker = process.env.DOCKER || "docker";
+function saveDockerImage({ image, outputPath, docker = process.env.DOCKER || "docker" }) {
   const inspect = spawnSync(docker, ["image", "inspect", image], { encoding: "utf8" });
   if (inspect.status !== 0) {
-    return { saved: false, reason: `Docker image is not present locally: ${image}` };
+    throw new Error(
+      `Required OpenHands Docker image is not present locally: ${image}. `
+      + "Pull it before building the offline DMG, or set "
+      + "SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE=1 to build without it.",
+    );
   }
   mkdirSync(path.dirname(outputPath), { recursive: true });
   const save = spawnSync(docker, ["save", "-o", outputPath, image], { encoding: "utf8" });
@@ -177,7 +180,11 @@ export function prepareDesktopOfflineRuntime(options = {}) {
   let dockerImage = { image: openHandsImage, tar: null, skipped: null };
   if (!truthy(env.SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE)) {
     const outputPath = path.join(outputDir, "docker-images", "openhands.tar");
-    const result = saveDockerImage({ image: openHandsImage, outputPath });
+    const result = saveDockerImage({
+      image: openHandsImage,
+      outputPath,
+      docker: env.DOCKER || "docker",
+    });
     dockerImage = {
       image: openHandsImage,
       tar: result.saved ? path.relative(outputDir, outputPath) : null,

@@ -161,7 +161,7 @@ describe("package.json scripts", () => {
     expect(pkg.build?.npmRebuild).toBe(false);
     expect(pkg.build?.asar).toBe(true);
     expect(pkg.build?.asarUnpack).toContain(".next/standalone/**");
-    expect(pkg.build?.asarUnpack).toContain("desktop/offline-runtime/**");
+    expect(pkg.build?.asarUnpack).not.toContain("desktop/offline-runtime/**");
     expect(pkg.build?.extraResources).toContainEqual({
       from: ".next/standalone/node_modules",
       to: "app.asar.unpacked/.next/standalone/node_modules",
@@ -222,6 +222,9 @@ describe("package.json scripts", () => {
     expect(runtimePrereqsScript).toContain("SCIENCESWARM_SKIP_OPENHANDS_PULL");
     expect(runtimePrereqsScript).toContain(
       "Skipping OpenHands image download because SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS or SCIENCESWARM_SKIP_OPENHANDS_PULL is set.",
+    );
+    expect(runtimePrereqsScript.indexOf("Loading bundled OpenHands image")).toBeLessThan(
+      runtimePrereqsScript.indexOf("Skipping OpenHands image download"),
     );
     expect(runtimePrereqsScript).toContain('"$docker_bin" pull "$OPENHANDS_IMAGE"');
   });

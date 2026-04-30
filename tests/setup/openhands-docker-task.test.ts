@@ -329,6 +329,66 @@ describe("openhandsDockerTask", () => {
     }
   });
 
+  it("falls back to pulling when bundled OpenHands image load fails outside offline-only mode", async () => {
+    const root = path.join(tmpdir(), `scienceswarm-openhands-load-fallback-${Date.now()}`);
+    const offlineRoot = path.join(root, "offline-runtime");
+    const imageArchive = path.join(offlineRoot, "docker-images", "openhands.tar");
+    try {
+      mkdirSync(path.dirname(imageArchive), { recursive: true });
+      writeFileSync(path.join(offlineRoot, "manifest.json"), "{}");
+      writeFileSync(imageArchive, "image");
+      vi.stubEnv("SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR", offlineRoot);
+      vi.stubEnv("SCIENCESWARM_SKIP_OPENHANDS_START", "1");
+      vi.stubEnv("OPENHANDS_IMAGE", "test-openhands:latest");
+
+      spawnMock.mockImplementation((command: string, args: string[] = []) => {
+        if (command === "which" && args[0] === "docker") {
+          return fakeProcess({ stdout: "/usr/local/bin/docker\n" });
+        }
+        if (command === "/usr/local/bin/docker" && args[0] === "--version") {
+          return fakeProcess({ stdout: "Docker version 28.5.1\n" });
+        }
+        if (command === "/usr/local/bin/docker" && args[0] === "info") {
+          return fakeProcess({ stdout: "Server: Docker Desktop\n" });
+        }
+        if (command === "/usr/local/bin/docker" && args.join(" ") === "image inspect test-openhands:latest") {
+          return fakeProcess({ code: 1 });
+        }
+        if (command === "/usr/local/bin/docker" && args.join(" ") === `load -i ${imageArchive}`) {
+          return fakeProcess({ stderr: "bad archive\n", code: 1 });
+        }
+        if (command === "/usr/local/bin/docker" && args.join(" ") === "pull test-openhands:latest") {
+          return fakeProcess({ stdout: "pulled\n" });
+        }
+        return fakeProcess({ code: 1 });
+      });
+
+      const events = await runTask();
+
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          status: "running",
+          detail: expect.stringContaining("falling back to docker pull"),
+        }),
+      );
+      expect(events).toContainEqual({
+        status: "running",
+        detail: "Downloading the pinned OpenHands runtime image…",
+      });
+      expect(events.at(-1)).toMatchObject({
+        status: "succeeded",
+        detail: expect.stringContaining("OpenHands image is available"),
+      });
+      expect(spawnMock).toHaveBeenCalledWith(
+        "/usr/local/bin/docker",
+        ["pull", "test-openhands:latest"],
+        expect.anything(),
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it("does not restart OpenHands when the local service is already reachable", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
 

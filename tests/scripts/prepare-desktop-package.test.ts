@@ -97,7 +97,7 @@ describe("prepare-desktop-package", () => {
         build: {
           appId: "ai.scienceswarm.desktop",
           asar: true,
-          asarUnpack: [".next/standalone/**", "desktop/offline-runtime/**"],
+          asarUnpack: [".next/standalone/**"],
           extraResources: [{
             from: ".next/standalone/node_modules",
             to: "app.asar.unpacked/.next/standalone/node_modules",
@@ -164,7 +164,7 @@ describe("prepare-desktop-package", () => {
         build: {
           appId: "ai.scienceswarm.desktop",
           asar: true,
-          asarUnpack: [".next/standalone/**", "desktop/offline-runtime/**"],
+          asarUnpack: [".next/standalone/**"],
           extraResources: [{
             from: ".next/standalone/node_modules",
             to: "app.asar.unpacked/.next/standalone/node_modules",
@@ -311,7 +311,7 @@ describe("prepare-desktop-package", () => {
       },
     })).toEqual({
       appId: "ai.scienceswarm.desktop",
-      asarUnpack: ["desktop/offline-runtime/**"],
+      asarUnpack: [],
       directories: {
         buildResources: "../../desktop/build",
         output: "../../dist",

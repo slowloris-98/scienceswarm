@@ -80,6 +80,7 @@ describe("prepare-desktop-offline-runtime", () => {
   });
 
   it("fails offline packaging when the OpenHands image is missing locally", () => {
+    setPlatform("linux");
     const root = path.join(tmpdir(), `scienceswarm-offline-runtime-missing-image-${Date.now()}`);
     try {
       const modelsRoot = path.join(root, "models");

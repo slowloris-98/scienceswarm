@@ -256,6 +256,96 @@ describe("POST /api/studies", () => {
       warn.mockRestore();
     }
   });
+
+  it("versions disk-fallback creates instead of reusing archived local study folders", async () => {
+    const { POST } = await import("@/app/api/studies/route");
+    const unavailable = new Error("Brain backend unavailable");
+    unavailable.name = "BrainBackendUnavailableError";
+    const fakeRepository: StudyRepository = {
+      async list() {
+        return [];
+      },
+      async get() {
+        return null;
+      },
+      async create() {
+        throw unavailable;
+      },
+      async delete() {
+        throw new Error("not implemented");
+      },
+      async touch() {},
+    };
+    __setStudyRepositoryOverride(fakeRepository);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const archivedDir = path.join(dataRoot, "projects", "test");
+    const activeVersionDir = path.join(dataRoot, "projects", "test-2");
+    await mkdir(archivedDir, { recursive: true });
+    await mkdir(activeVersionDir, { recursive: true });
+    await writeFile(
+      path.join(archivedDir, "project.json"),
+      JSON.stringify({
+        slug: "test",
+        name: "Test",
+        description: "Archived study",
+        createdAt: "2026-04-16T00:00:00.000Z",
+        lastActive: "2026-04-17T00:00:00.000Z",
+        status: "archived",
+      }),
+    );
+    await writeFile(path.join(archivedDir, "paper.pdf"), "keep archived files");
+    await writeFile(
+      path.join(activeVersionDir, "project.json"),
+      JSON.stringify({
+        slug: "test-2",
+        name: "Test-2",
+        description: "Existing active study",
+        createdAt: "2026-04-18T00:00:00.000Z",
+        lastActive: "2026-04-19T00:00:00.000Z",
+        status: "active",
+      }),
+    );
+
+    try {
+      const response = await POST(buildCreateRequest({
+        action: "create",
+        name: "Test",
+      }));
+
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data).toEqual(
+        expect.objectContaining({
+          materialized: true,
+          persistence: "disk-fallback",
+          persistenceWarning: "Brain backend unavailable",
+          study: expect.objectContaining({
+            slug: "test-3",
+            name: "Test-3",
+            legacyProjectSlug: "test-3",
+          }),
+          normalization: {
+            requestedName: "Test",
+            slug: "test-3",
+            changed: true,
+          },
+        }),
+      );
+      await expect(readFile(path.join(archivedDir, "paper.pdf"), "utf-8")).resolves.toBe(
+        "keep archived files",
+      );
+      await expect(readFile(
+        path.join(dataRoot, "projects", "test-3", "project.json"),
+        "utf-8",
+      )).resolves.toContain('"slug": "test-3"');
+      expect(warn).toHaveBeenCalledWith(
+        "[studies] repository create failed; falling back to disk:",
+        unavailable,
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe("GET /api/studies", () => {

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { existsSync } from "node:fs";
 
 import type { StudyRecord } from "@/brain/gbrain-data-contracts";
 import { isLocalRequest } from "@/lib/local-guard";
@@ -68,24 +69,43 @@ async function createDiskFallbackStudy(input: {
   name: string;
   description?: string;
 }): Promise<StudyRecord> {
-  const existing = (await listStudyRecordsFromDisk()).find(
-    (record) => record.slug === input.slug && record.status !== "archived",
-  );
-  if (existing) {
-    throw new DuplicateStudyError(input.slug);
+  const records = await listStudyRecordsFromDisk();
+  const projectsRoot = getScienceSwarmProjectsRoot();
+  const baseSlug = assertSafeProjectSlug(input.slug);
+
+  for (let version = 1; version < Number.MAX_SAFE_INTEGER; version += 1) {
+    const candidateSlug = version === 1
+      ? baseSlug
+      : assertSafeProjectSlug(`${baseSlug}-${version}`);
+    const matchingRecords = records.filter((record) => record.slug === candidateSlug);
+    const hasActiveRecord = matchingRecords.some((record) => record.status !== "archived");
+
+    if (version === 1 && hasActiveRecord) {
+      throw new DuplicateStudyError(baseSlug);
+    }
+
+    if (
+      hasActiveRecord
+      || matchingRecords.length > 0
+      || existsSync(path.join(projectsRoot, candidateSlug))
+    ) {
+      continue;
+    }
+
+    const createdAt = new Date().toISOString();
+    return {
+      slug: candidateSlug,
+      name: version === 1 ? input.name : `${input.name}-${version}`,
+      description: input.description?.trim() || "New study",
+      createdAt,
+      lastActive: createdAt,
+      status: "active",
+      studyPageSlug: candidateSlug,
+      legacyProjectSlug: candidateSlug,
+    };
   }
 
-  const createdAt = new Date().toISOString();
-  return {
-    slug: input.slug,
-    name: input.name,
-    description: input.description?.trim() || "New study",
-    createdAt,
-    lastActive: createdAt,
-    status: "active",
-    studyPageSlug: input.slug,
-    legacyProjectSlug: input.slug,
-  };
+  throw new Error(`Unable to allocate disk fallback study slug for ${baseSlug}`);
 }
 
 async function archiveDiskFallbackStudy(slug: string): Promise<{

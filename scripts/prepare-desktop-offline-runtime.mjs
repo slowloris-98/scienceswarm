@@ -190,12 +190,15 @@ export function prepareDesktopOfflineRuntime(options = {}) {
         skipEnvName: "SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OLLAMA_APP",
       });
     }
-    if (!truthy(env.SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP)) {
+    if (
+      !truthy(env.SCIENCESWARM_DESKTOP_OFFLINE_SKIP_DOCKER_APP)
+      && !truthy(env.SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP)
+    ) {
       apps.docker = copyRequiredApp({
         appName: "Docker.app",
         sourcePath: env.DOCKER_APP_PATH || "/Applications/Docker.app",
         destinationRoot: appsDir,
-        skipEnvName: "SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP",
+        skipEnvName: "SCIENCESWARM_DESKTOP_OFFLINE_SKIP_DOCKER_APP",
       });
     }
   }

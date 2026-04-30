@@ -79,8 +79,11 @@ partial offline artifacts:
 
 ```bash
 SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OLLAMA_APP=1
-SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP=1
+SCIENCESWARM_DESKTOP_OFFLINE_SKIP_DOCKER_APP=1
 ```
+
+`SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP=1` is still accepted as a
+backward-compatible alias for the Docker opt-out.
 
 Treat offline DMGs as private or controlled-test artifacts unless
 redistribution has been reviewed for the bundled third-party applications,

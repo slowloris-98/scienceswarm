@@ -109,13 +109,42 @@ describe("prepare-desktop-offline-runtime", () => {
       expect(() => prepareDesktopOfflineRuntime({
         env: {
           OLLAMA_APP_PATH: path.join(root, "missing", "Ollama.app"),
-          SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP: "1",
+          SCIENCESWARM_DESKTOP_OFFLINE_SKIP_DOCKER_APP: "1",
           SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE: "1",
         },
         model: "gemma4:e4b",
         modelsRoot,
         outputDir: path.join(root, "payload"),
       })).toThrow("Required Ollama.app is missing for the offline DMG");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("accepts the legacy Docker app opt-out alias", () => {
+    setPlatform("darwin");
+    const root = path.join(tmpdir(), `scienceswarm-offline-runtime-legacy-docker-skip-${Date.now()}`);
+    try {
+      const modelsRoot = path.join(root, "models");
+      const ollamaApp = path.join(root, "apps", "Ollama.app");
+      mkdirSync(ollamaApp, { recursive: true });
+      writeFakeOllamaModel(modelsRoot);
+
+      const { manifest } = prepareDesktopOfflineRuntime({
+        env: {
+          OLLAMA_APP_PATH: ollamaApp,
+          SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP: "1",
+          SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE: "1",
+        },
+        model: "gemma4:e4b",
+        modelsRoot,
+        outputDir: path.join(root, "payload"),
+      });
+
+      expect(manifest.apps).toMatchObject({
+        ollama: "Ollama.app",
+      });
+      expect(manifest.apps).not.toHaveProperty("docker");
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

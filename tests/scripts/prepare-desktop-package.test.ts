@@ -97,7 +97,7 @@ describe("prepare-desktop-package", () => {
         build: {
           appId: "ai.scienceswarm.desktop",
           asar: true,
-          asarUnpack: [".next/standalone/**"],
+          asarUnpack: [".next/standalone/**", "desktop/offline-runtime/**"],
           extraResources: [{
             from: ".next/standalone/node_modules",
             to: "app.asar.unpacked/.next/standalone/node_modules",
@@ -164,7 +164,7 @@ describe("prepare-desktop-package", () => {
         build: {
           appId: "ai.scienceswarm.desktop",
           asar: true,
-          asarUnpack: [".next/standalone/**"],
+          asarUnpack: [".next/standalone/**", "desktop/offline-runtime/**"],
           extraResources: [{
             from: ".next/standalone/node_modules",
             to: "app.asar.unpacked/.next/standalone/node_modules",
@@ -196,6 +196,112 @@ describe("prepare-desktop-package", () => {
     })).not.toHaveProperty("dependencies");
   });
 
+  it("stages an opt-in offline runtime payload without stripping model blobs", () => {
+    const root = path.join(tmpdir(), `scienceswarm-desktop-package-offline-${Date.now()}`);
+    try {
+      const offlineRuntimeSource = path.join(root, "offline-runtime-source");
+      mkdirSync(path.join(root, ".next", "standalone"), { recursive: true });
+      mkdirSync(path.join(root, "desktop"), { recursive: true });
+      mkdirSync(path.join(root, "scripts"), { recursive: true });
+      mkdirSync(path.join(root, "node_modules", "gbrain", "src"), { recursive: true });
+      mkdirSync(path.join(offlineRuntimeSource, "ollama-models", "blobs"), { recursive: true });
+      mkdirSync(
+        path.join(offlineRuntimeSource, "ollama-models", "manifests", "registry.ollama.ai", "library", "gemma4"),
+        { recursive: true },
+      );
+      mkdirSync(path.join(offlineRuntimeSource, "apps", "Ollama.app", "Contents", "MacOS"), {
+        recursive: true,
+      });
+      mkdirSync(path.join(offlineRuntimeSource, "docker-images"), { recursive: true });
+
+      writeFileSync(path.join(root, ".next", "standalone", "server.js"), "server");
+      writeFileSync(path.join(root, "package-lock.json"), JSON.stringify({ lockfileVersion: 3 }));
+      writeFileSync(path.join(root, "desktop", "main.mjs"), "main");
+      writeFileSync(path.join(root, "desktop", "preload.cjs"), "preload");
+      for (const scriptName of DESKTOP_PACKAGE_SCRIPT_INPUTS) {
+        writeFileSync(path.join(root, "scripts", scriptName), scriptName);
+      }
+      writeFileSync(
+        path.join(root, "node_modules", "gbrain", "package.json"),
+        JSON.stringify({ name: "gbrain", version: "0.21.0", bin: { gbrain: "src/cli.ts" } }),
+      );
+      writeFileSync(path.join(root, "node_modules", "gbrain", "src", "cli.ts"), "#!/usr/bin/env bun\n");
+      writeFileSync(path.join(offlineRuntimeSource, "manifest.json"), "{}");
+      writeFileSync(path.join(offlineRuntimeSource, "ollama-models", "blobs", "sha256-model"), "blob");
+      writeFileSync(
+        path.join(
+          offlineRuntimeSource,
+          "ollama-models",
+          "manifests",
+          "registry.ollama.ai",
+          "library",
+          "gemma4",
+          "e4b",
+        ),
+        "{}",
+      );
+      writeFileSync(path.join(offlineRuntimeSource, "apps", "Ollama.app", "Contents", "MacOS", "Ollama"), "bin");
+      writeFileSync(path.join(offlineRuntimeSource, "docker-images", "openhands.tar"), "image");
+      writeFileSync(path.join(root, "package.json"), JSON.stringify({
+        name: "scienceswarm",
+        version: "0.1.0",
+        description: "ScienceSwarm",
+        license: "MIT",
+        author: "ScienceSwarm contributors",
+        build: {
+          appId: "ai.scienceswarm.desktop",
+          asar: true,
+          asarUnpack: [".next/standalone/**"],
+          files: [
+            "**/*",
+            "!desktop/ollama-models/**",
+            "!desktop/**/*.gguf",
+            "!desktop/**/blobs/**",
+            "!desktop/**/manifests/**",
+            "package.json",
+          ],
+          mac: { artifactName: "${productName}-${version}-mac-${arch}.${ext}" },
+          win: { artifactName: "${productName}-${version}-windows-${arch}.${ext}" },
+          linux: { artifactName: "${productName}-${version}-linux-${arch}.${ext}" },
+          directories: {
+            app: ".desktop-package/app",
+            buildResources: "desktop/build",
+          },
+        },
+      }));
+
+      const { packageDir } = prepareDesktopPackage(root, {
+        env: {
+          SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: "offline-runtime-source",
+          SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR: "offline",
+        },
+      });
+      const stagedPackage = JSON.parse(
+        readFileSync(path.join(packageDir, "package.json"), "utf-8"),
+      );
+
+      expect(existsSync(path.join(packageDir, "desktop", "offline-runtime", "manifest.json"))).toBe(true);
+      expect(existsSync(path.join(packageDir, "desktop", "offline-runtime", "ollama-models", "blobs", "sha256-model"))).toBe(true);
+      expect(existsSync(path.join(packageDir, "desktop", "offline-runtime", "docker-images", "openhands.tar"))).toBe(true);
+      expect(stagedPackage.build.files).not.toContain("!desktop/**/blobs/**");
+      expect(stagedPackage.build.files).not.toContain("!desktop/**/manifests/**");
+      expect(stagedPackage.build.files).not.toContain("!desktop/**/*.gguf");
+      expect(stagedPackage.build.asarUnpack).toContain("desktop/offline-runtime/**");
+      expect(stagedPackage.build.mac.artifactName).toBe(
+        "${productName}-${version}-mac-${arch}-offline.${ext}",
+      );
+      expect(stagedPackage.build.mac.identity).toBeNull();
+      expect(stagedPackage.build.win.artifactName).toBe(
+        "${productName}-${version}-windows-${arch}-offline.${ext}",
+      );
+      expect(stagedPackage.build.linux.artifactName).toBe(
+        "${productName}-${version}-linux-${arch}-offline.${ext}",
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it("rewrites electron-builder directories for the staged project root", () => {
     expect(createDesktopPackageBuildConfig({
       appId: "ai.scienceswarm.desktop",
@@ -205,6 +311,7 @@ describe("prepare-desktop-package", () => {
       },
     })).toEqual({
       appId: "ai.scienceswarm.desktop",
+      asarUnpack: ["desktop/offline-runtime/**"],
       directories: {
         buildResources: "../../desktop/build",
         output: "../../dist",

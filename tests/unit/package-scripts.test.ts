@@ -119,10 +119,15 @@ describe("package.json scripts", () => {
     expect(pkg.scripts["desktop:install-runtime"]).toBe(
       "bash scripts/install-desktop-runtime-prereqs.sh",
     );
+    expect(pkg.scripts["desktop:prepare-offline-runtime"]).toBe(
+      "node scripts/prepare-desktop-offline-runtime.mjs",
+    );
     expect(desktopRuntimePrereqsScript).toContain(
       'SCIENCESWARM_DEFAULT_OLLAMA_MODEL="${SCIENCESWARM_DEFAULT_OLLAMA_MODEL:-gemma4:e4b}"',
     );
     expect(desktopRuntimePrereqsScript).toContain("install-runtime-prereqs.sh");
+    expect(desktopRuntimePrereqsScript).toContain("SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR");
+    expect(desktopRuntimePrereqsScript).toContain("bundled offline runtime files");
     expect(desktopRuntimePrereqsScript).toContain("SCIENCESWARM_SKIP_MODEL_PULL=1");
     expect(desktopRuntimePrereqsScript).not.toContain(".gguf");
   });
@@ -143,6 +148,10 @@ describe("package.json scripts", () => {
     expect(pkg.scripts["desktop:pack"]).toContain("prepare:desktop-package");
     expect(pkg.scripts["desktop:pack"]).toContain("--projectDir .desktop-package/app");
     expect(pkg.scripts["desktop:pack:mac"]).toContain("--mac dmg");
+    expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("desktop:prepare-offline-runtime");
+    expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR=offline");
+    expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("CSC_IDENTITY_AUTO_DISCOVERY=false");
+    expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("--mac dmg");
     expect(pkg.scripts["desktop:pack:win"]).toContain("--win nsis");
     expect(pkg.scripts["desktop:pack:linux"]).toContain("--linux AppImage");
     expect(pkg.build?.directories?.app).toBe(".desktop-package/app");
@@ -152,6 +161,7 @@ describe("package.json scripts", () => {
     expect(pkg.build?.npmRebuild).toBe(false);
     expect(pkg.build?.asar).toBe(true);
     expect(pkg.build?.asarUnpack).toContain(".next/standalone/**");
+    expect(pkg.build?.asarUnpack).toContain("desktop/offline-runtime/**");
     expect(pkg.build?.extraResources).toContainEqual({
       from: ".next/standalone/node_modules",
       to: "app.asar.unpacked/.next/standalone/node_modules",

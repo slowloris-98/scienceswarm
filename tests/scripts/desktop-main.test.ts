@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -11,6 +11,7 @@ import {
   logDesktopWindowLoadFailure,
   resolveDesktopConfigRoot,
   resolveDesktopDiagnostics,
+  resolveDesktopOfflineRuntimeDir,
   resolveDesktopLaunchMarkerPath,
   resolveDesktopRuntimeEnv,
   resolveDesktopStartPath,
@@ -131,6 +132,35 @@ describe("desktop main", () => {
     })).toMatchObject({
       SCIENCESWARM_CONFIG_ROOT: "/tmp/custom-config",
     });
+  });
+
+  it("detects a bundled offline runtime next to an unpacked app asar", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "scienceswarm-app-"));
+    try {
+      const appAsarRoot = path.join(root, "Resources", "app.asar");
+      const offlineRuntimeDir = path.join(
+        root,
+        "Resources",
+        "app.asar.unpacked",
+        "desktop",
+        "offline-runtime",
+      );
+      mkdirSync(offlineRuntimeDir, { recursive: true });
+      writeFileSync(path.join(offlineRuntimeDir, "manifest.json"), "{}");
+      const app = {
+        getPath(name: string) {
+          return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
+        },
+      };
+
+      expect(resolveDesktopOfflineRuntimeDir(appAsarRoot, {} as NodeJS.ProcessEnv)).toBe(offlineRuntimeDir);
+      expect(resolveDesktopRuntimeEnv(app, {} as NodeJS.ProcessEnv, appAsarRoot)).toMatchObject({
+        SCIENCESWARM_DESKTOP_OFFLINE_ONLY: "1",
+        SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: offlineRuntimeDir,
+      });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
   });
 
   it("reports setup as the returning-user start url in desktop diagnostics", () => {

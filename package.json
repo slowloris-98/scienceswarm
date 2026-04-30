@@ -23,6 +23,7 @@
     "build:standalone": "SCIENCESWARM_STANDALONE_BUILD=1 next build --webpack && node scripts/prepare-standalone-build.mjs",
     "desktop:dev": "electron desktop/main.mjs",
     "desktop:install-runtime": "bash scripts/install-desktop-runtime-prereqs.sh",
+    "desktop:prepare-offline-runtime": "node scripts/prepare-desktop-offline-runtime.mjs",
     "prepare:desktop-package": "node scripts/prepare-desktop-package.mjs",
     "desktop:verify-package": "node scripts/verify-desktop-package.mjs",
     "desktop:check-signing-env": "node scripts/check-desktop-signing-env.mjs",
@@ -32,6 +33,7 @@
     "desktop:pack": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app",
     "desktop:pack:linux": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --linux AppImage --publish never",
     "desktop:pack:mac": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --mac dmg --publish never",
+    "desktop:pack:mac:offline": "npm run desktop:prepare-offline-runtime && SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR=.desktop-package/offline-runtime-payload SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR=offline npm run prepare:desktop-package && npm run desktop:verify-package && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --projectDir .desktop-package/app --mac dmg --publish never",
     "desktop:pack:win": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --win nsis --publish never",
     "start": "./start.sh",
     "start:standalone": "node scripts/start-standalone.mjs",
@@ -138,7 +140,8 @@
     },
     "asar": true,
     "asarUnpack": [
-      ".next/standalone/**"
+      ".next/standalone/**",
+      "desktop/offline-runtime/**"
     ],
     "extraResources": [
       {

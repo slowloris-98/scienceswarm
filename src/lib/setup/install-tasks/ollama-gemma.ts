@@ -10,6 +10,12 @@ import {
   ollamaModelMatches,
   resolveConfiguredLocalModel,
 } from "@/lib/runtime/model-catalog";
+import {
+  installBundledMacApp,
+  installBundledOllamaModels,
+  offlineRuntimeOnly,
+  resolveOfflineRuntimeDir,
+} from "@/lib/setup/offline-runtime";
 
 import type { InstallTask } from "./types";
 import {
@@ -162,7 +168,22 @@ export const ollamaGemmaTask: InstallTask = {
     yield { status: "running", detail: "Checking for Ollama…" };
     let cli = await resolveOllamaCli();
     if (!cli) {
+      const bundledApp = installBundledMacApp("Ollama.app");
+      if (bundledApp.installed) {
+        yield { status: "running", detail: "Installed bundled Ollama app." };
+        cli = await resolveOllamaCli();
+      }
+    }
+    if (!cli) {
       yield { status: "running", detail: "Installing Ollama…" };
+      if (offlineRuntimeOnly()) {
+        yield {
+          status: "failed",
+          error:
+            "Ollama is not installed and the offline runtime bundle did not provide a usable Ollama app.",
+        };
+        return;
+      }
       const result = await installOllama();
       if (!result.ok) {
         yield {
@@ -201,10 +222,45 @@ export const ollamaGemmaTask: InstallTask = {
       return;
     }
 
+    if (resolveOfflineRuntimeDir()) {
+      const bundledModel = installBundledOllamaModels();
+      if (bundledModel.installed) {
+        yield {
+          status: "running",
+          detail: `Installed bundled ${model} model files for Ollama.`,
+        };
+        local = await listModels(cli);
+        if (local.models.some((name) => modelMatches(name, model))) {
+          yield { status: "succeeded", detail: `${model} ready.` };
+          return;
+        }
+      } else if (bundledModel.error) {
+        if (offlineRuntimeOnly()) {
+          yield {
+            status: "failed",
+            error: `Bundled Ollama model install failed: ${bundledModel.error}`,
+          };
+          return;
+        }
+        yield {
+          status: "running",
+          detail: `Bundled Ollama model install failed: ${bundledModel.error}`,
+        };
+      }
+    }
+
     yield {
       status: "running",
       detail: modelPullDetail(model),
     };
+    if (offlineRuntimeOnly()) {
+      yield {
+        status: "failed",
+        error:
+          `Bundled Ollama model files did not make ${model} available and offline-only setup forbids network pulls.`,
+      };
+      return;
+    }
     const { ok, stderr, stdout } = await runCommand(cli, ["pull", model], {
       maxOutputChars: 20_000,
     });

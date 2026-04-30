@@ -1,6 +1,8 @@
 #!/bin/bash
 set -eo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 CYAN='\033[0;36m'
@@ -10,6 +12,7 @@ MODEL="${OLLAMA_MODEL:-${SCIENCESWARM_DEFAULT_OLLAMA_MODEL:-gemma4:e4b}}"
 MODEL="${MODEL#ollama/}"
 MODEL="${MODEL#openai/}"
 OPENHANDS_IMAGE="${OPENHANDS_IMAGE:-docker.openhands.dev/openhands/openhands@sha256:5c0dc26f467bf8e47a6e76308edb7a30af4084b17e23a3460b5467008b12111b}"
+OFFLINE_RUNTIME_DIR="${SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR:-}"
 
 if [[ "$OSTYPE" == "darwin"* ]]; then
   OS="macos"
@@ -125,6 +128,23 @@ truthy_env() {
   esac
 }
 
+offline_runtime_only() {
+  truthy_env "${SCIENCESWARM_DESKTOP_OFFLINE_ONLY:-false}"
+}
+
+offline_runtime_dir() {
+  if [ -n "$OFFLINE_RUNTIME_DIR" ] && [ -f "$OFFLINE_RUNTIME_DIR/manifest.json" ]; then
+    echo "$OFFLINE_RUNTIME_DIR"
+    return 0
+  fi
+  local packaged_dir="$SCRIPT_DIR/../desktop/offline-runtime"
+  if [ -f "$packaged_dir/manifest.json" ]; then
+    echo "$packaged_dir"
+    return 0
+  fi
+  return 1
+}
+
 skip_runtime_downloads() {
   truthy_env "${SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS:-false}"
 }
@@ -143,6 +163,19 @@ install_docker_if_missing() {
   fi
 
   if [ "$OS" = "macos" ]; then
+    local offline_dir
+    offline_dir="$(offline_runtime_dir || true)"
+    if [ -n "$offline_dir" ] && [ -d "$offline_dir/apps/Docker.app" ] && [ ! -d "/Applications/Docker.app" ]; then
+      info "Installing bundled Docker Desktop app"
+      cp -R "$offline_dir/apps/Docker.app" "/Applications/Docker.app" || warn "Bundled Docker Desktop install failed."
+      if resolve_docker >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    if offline_runtime_only; then
+      warn "Docker Desktop is missing and offline-only setup will not use Homebrew."
+      return 0
+    fi
     local brew_bin
     brew_bin="$(resolve_brew || true)"
     if [ -z "$brew_bin" ]; then
@@ -205,8 +238,23 @@ ensure_docker_runtime() {
     ok "Docker runtime ready"
     return 0
   fi
-  info "Pulling OpenHands image"
-  "$docker_bin" pull "$OPENHANDS_IMAGE" >/dev/null || warn "OpenHands image pull failed; /setup can retry it."
+  if ! "$docker_bin" image inspect "$OPENHANDS_IMAGE" >/dev/null 2>&1; then
+    local offline_dir
+    offline_dir="$(offline_runtime_dir || true)"
+    if [ -n "$offline_dir" ] && [ -f "$offline_dir/docker-images/openhands.tar" ]; then
+      info "Loading bundled OpenHands image"
+      "$docker_bin" load -i "$offline_dir/docker-images/openhands.tar" >/dev/null \
+        || warn "Bundled OpenHands image load failed."
+    fi
+  fi
+  if ! "$docker_bin" image inspect "$OPENHANDS_IMAGE" >/dev/null 2>&1; then
+    if offline_runtime_only; then
+      warn "OpenHands image is missing and offline-only setup will not pull from the network."
+    else
+      info "Pulling OpenHands image"
+      "$docker_bin" pull "$OPENHANDS_IMAGE" >/dev/null || warn "OpenHands image pull failed; /setup can retry it."
+    fi
+  fi
   ok "Docker runtime ready"
 }
 
@@ -216,6 +264,19 @@ install_ollama_if_missing() {
   fi
 
   if [ "$OS" = "macos" ]; then
+    local offline_dir
+    offline_dir="$(offline_runtime_dir || true)"
+    if [ -n "$offline_dir" ] && [ -d "$offline_dir/apps/Ollama.app" ] && [ ! -d "/Applications/Ollama.app" ]; then
+      info "Installing bundled Ollama app"
+      cp -R "$offline_dir/apps/Ollama.app" "/Applications/Ollama.app" || warn "Bundled Ollama install failed."
+      if resolve_ollama >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    if offline_runtime_only; then
+      warn "Ollama is missing and offline-only setup will not use Homebrew."
+      return 0
+    fi
     local brew_bin
     brew_bin="$(resolve_brew || true)"
     if [ -z "$brew_bin" ]; then
@@ -230,6 +291,18 @@ install_ollama_if_missing() {
   if [ "$OS" = "linux" ]; then
     warn "Ollama is missing. Install it from https://ollama.com/download or your distribution packages, start the daemon, then rerun /setup."
   fi
+}
+
+install_bundled_ollama_models() {
+  local offline_dir
+  offline_dir="$(offline_runtime_dir || true)"
+  if [ -z "$offline_dir" ] || [ ! -d "$offline_dir/ollama-models" ]; then
+    return 1
+  fi
+  local models_dir="${OLLAMA_MODELS:-$HOME/.ollama/models}"
+  mkdir -p "$models_dir"
+  cp -R "$offline_dir/ollama-models/." "$models_dir/" || return 1
+  return 0
 }
 
 start_ollama_if_needed() {
@@ -279,8 +352,25 @@ ensure_ollama_runtime() {
     ok "Ollama model ready: $MODEL"
     return 0
   fi
+  if install_bundled_ollama_models; then
+    info "Installed bundled Ollama model files"
+    if "$ollama_bin" list | awk -v target="$MODEL" '
+      NR == 1 { next }
+      $1 == target { found = 1 }
+      target == "gemma4:e4b" && ($1 == "gemma4" || $1 == "gemma4:latest") { found = 1 }
+      (target == "gemma4" || target == "gemma4:latest") && ($1 == "gemma4:e4b" || $1 == "gemma4" || $1 == "gemma4:latest") { found = 1 }
+      END { exit found ? 0 : 1 }
+    '; then
+      ok "Ollama model ready: $MODEL"
+      return 0
+    fi
+  fi
   if skip_model_pull; then
     warn "Skipping $MODEL download because SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS or SCIENCESWARM_SKIP_MODEL_PULL is set."
+    return 0
+  fi
+  if offline_runtime_only; then
+    warn "$MODEL is missing and offline-only setup will not pull from the network."
     return 0
   fi
   info "Downloading $MODEL with Ollama"

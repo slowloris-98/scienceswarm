@@ -1,4 +1,7 @@
 import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TaskYield } from "@/lib/setup/install-tasks/types";
@@ -147,6 +150,53 @@ describe("ollamaGemmaTask", () => {
       ["pull", "gemma4:e4b"],
       expect.anything(),
     );
+  });
+
+  it("installs bundled offline Ollama model files before pulling", async () => {
+    const root = path.join(tmpdir(), `scienceswarm-ollama-offline-${Date.now()}`);
+    const offlineRoot = path.join(root, "offline-runtime");
+    const destinationModels = path.join(root, "installed-models");
+    try {
+      mkdirSync(path.join(offlineRoot, "ollama-models", "blobs"), { recursive: true });
+      writeFileSync(path.join(offlineRoot, "manifest.json"), "{}");
+      writeFileSync(path.join(offlineRoot, "ollama-models", "blobs", "sha256-model"), "model");
+      vi.stubEnv("SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR", offlineRoot);
+      vi.stubEnv("SCIENCESWARM_DESKTOP_OFFLINE_ONLY", "1");
+      vi.stubEnv("OLLAMA_MODELS", destinationModels);
+
+      let listCalls = 0;
+      spawnMock.mockImplementation((command: string, args: string[] = []) => {
+        if (command === "which" && args[0] === "ollama") {
+          return fakeProcess({ stdout: "/opt/homebrew/bin/ollama\n" });
+        }
+        if (command === "/opt/homebrew/bin/ollama" && args[0] === "--version") {
+          return fakeProcess({ stdout: "ollama version is 0.11.6\n" });
+        }
+        if (command === "/opt/homebrew/bin/ollama" && args[0] === "list") {
+          listCalls += 1;
+          return listCalls === 1
+            ? fakeProcess({ stdout: "NAME ID SIZE MODIFIED\n" })
+            : fakeProcess({ stdout: "NAME ID SIZE MODIFIED\ngemma4:e4b abc123 9.6GB now\n" });
+        }
+        return fakeProcess({ code: 1 });
+      });
+
+      const events = await runTask();
+
+      expect(events).toContainEqual({
+        status: "running",
+        detail: "Installed bundled gemma4:e4b model files for Ollama.",
+      });
+      expect(events.at(-1)).toMatchObject({ status: "succeeded" });
+      expect(existsSync(path.join(destinationModels, "blobs", "sha256-model"))).toBe(true);
+      expect(spawnMock).not.toHaveBeenCalledWith(
+        "/opt/homebrew/bin/ollama",
+        ["pull", "gemma4:e4b"],
+        expect.anything(),
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
   });
 
   it("strips progress escape codes from pull failures", async () => {

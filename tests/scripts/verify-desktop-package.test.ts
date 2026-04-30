@@ -77,6 +77,36 @@ describe("verify-desktop-package", () => {
     }
   });
 
+  it("allows offline runtime model blobs but still rejects secrets inside it", () => {
+    const root = path.join(tmpdir(), `scienceswarm-desktop-package-verify-${Date.now()}`);
+    const packageDir = path.join(root, ".desktop-package", "app");
+    try {
+      writeRequiredPackageFiles(packageDir);
+      mkdirSync(path.join(packageDir, "desktop", "offline-runtime", "ollama-models", "blobs"), {
+        recursive: true,
+      });
+      mkdirSync(
+        path.join(packageDir, "desktop", "offline-runtime", "ollama-models", "manifests", "registry.ollama.ai"),
+        { recursive: true },
+      );
+      writeFileSync(path.join(packageDir, "desktop", "offline-runtime", "manifest.json"), "{}");
+      writeFileSync(path.join(packageDir, "desktop", "offline-runtime", "ollama-models", "blobs", "sha256-model"), "blob");
+      writeFileSync(
+        path.join(packageDir, "desktop", "offline-runtime", "ollama-models", "manifests", "registry.ollama.ai", "model"),
+        "manifest",
+      );
+
+      expect(findDesktopPackageProblems({ root })).toEqual([]);
+
+      writeFileSync(path.join(packageDir, "desktop", "offline-runtime", ".env"), "SECRET=value");
+      expect(findDesktopPackageProblems({ root })).toContain(
+        "Forbidden desktop package payload path: desktop/offline-runtime/.env",
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it("rejects local state, private docs, and agent worktree payloads", () => {
     const root = path.join(tmpdir(), `scienceswarm-desktop-package-verify-${Date.now()}`);
     const packageDir = path.join(root, ".desktop-package", "app");

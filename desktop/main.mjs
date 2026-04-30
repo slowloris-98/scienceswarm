@@ -29,12 +29,33 @@ export function resolveDesktopConfigRoot(app) {
  * @param {{ getPath(name: string): string }} app
  * @param {DesktopEnv} env
  */
-export function resolveDesktopRuntimeEnv(app, env = process.env) {
+export function resolveDesktopRuntimeEnv(app, env = process.env, root = projectRoot) {
+  const offlineRuntimeDir = resolveDesktopOfflineRuntimeDir(root, env);
   return {
     ...env,
     SCIENCESWARM_CONFIG_ROOT:
       env.SCIENCESWARM_CONFIG_ROOT?.trim() || resolveDesktopConfigRoot(app),
+    ...(offlineRuntimeDir
+      ? {
+          SCIENCESWARM_DESKTOP_OFFLINE_ONLY:
+            env.SCIENCESWARM_DESKTOP_OFFLINE_ONLY?.trim() || "1",
+          SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR:
+            env.SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR?.trim() || offlineRuntimeDir,
+        }
+      : {}),
   };
+}
+
+export function resolveDesktopOfflineRuntimeDir(root = projectRoot, env = process.env) {
+  const configured = env.SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR?.trim();
+  if (configured) return configured;
+
+  const candidate = path.join(
+    root.replace(/\.asar(?=$|[\\/])/, ".asar.unpacked"),
+    "desktop",
+    "offline-runtime",
+  );
+  return existsSync(path.join(candidate, "manifest.json")) ? candidate : null;
 }
 
 export function isDesktopFirstLaunchComplete(app) {
@@ -263,7 +284,7 @@ export async function launchDesktopShell(options = {}) {
   ]);
 
   await app.whenReady();
-  const desktopEnv = resolveDesktopRuntimeEnv(app, options.env);
+  const desktopEnv = resolveDesktopRuntimeEnv(app, options.env, options.projectRoot);
   mkdirSync(desktopEnv.SCIENCESWARM_CONFIG_ROOT, { recursive: true });
   const firstLaunchComplete = isDesktopFirstLaunchComplete(app);
   const startUrl = resolveDesktopStartUrl(desktopEnv, { firstLaunchComplete });

@@ -20,6 +20,11 @@ import {
 } from "@/lib/config/ports";
 import { resolveOpenHandsLocalRuntimeConfig } from "@/lib/runtime/model-catalog";
 import { getScienceSwarmDataRoot } from "@/lib/scienceswarm-paths";
+import {
+  bundledOpenHandsImageArchive,
+  installBundledMacApp,
+  offlineRuntimeOnly,
+} from "@/lib/setup/offline-runtime";
 
 import type { InstallTask, TaskYield } from "./types";
 import {
@@ -362,6 +367,13 @@ export const openhandsDockerTask: InstallTask = {
     yield { status: "running", detail: "Checking for Docker…" };
     let dockerCli = await resolveDockerCli();
     if (!dockerCli) {
+      const bundledApp = installBundledMacApp("Docker.app");
+      if (bundledApp.installed) {
+        yield { status: "running", detail: "Installed bundled Docker Desktop app." };
+        dockerCli = await resolveDockerCli();
+      }
+    }
+    if (!dockerCli) {
       yield {
         status: "running",
         detail:
@@ -369,6 +381,15 @@ export const openhandsDockerTask: InstallTask = {
             ? "Installing Docker Desktop with Homebrew…"
             : "Docker is not installed.",
       };
+      if (offlineRuntimeOnly()) {
+        yield {
+          status: "skipped",
+          detail: dockerUnavailableDetail(
+            "Docker Desktop is not installed and the offline runtime bundle did not provide a usable Docker app.",
+          ),
+        };
+        return;
+      }
       const installResult = await installDockerDesktop();
       if (installResult.ok) {
         dockerCli = await resolveDockerCli();
@@ -415,6 +436,34 @@ export const openhandsDockerTask: InstallTask = {
     }
 
     if (!(await dockerImagePresent(dockerCli, image))) {
+      const archive = bundledOpenHandsImageArchive();
+      if (archive) {
+        yield {
+          status: "running",
+          detail: "Loading the bundled OpenHands runtime image…",
+        };
+        const load = await runCommand(dockerCli, ["load", "-i", archive], {
+          maxOutputChars: 20_000,
+        });
+        if (!load.ok) {
+          yield {
+            status: "failed",
+            error: `docker load ${archive} failed: ${cleanProcessOutput(load.stderr || load.stdout)}`,
+          };
+          return;
+        }
+      }
+    }
+
+    if (!(await dockerImagePresent(dockerCli, image))) {
+      if (offlineRuntimeOnly()) {
+        yield {
+          status: "failed",
+          error:
+            `Bundled OpenHands image archive did not make ${image} available and offline-only setup forbids network pulls.`,
+        };
+        return;
+      }
       yield {
         status: "running",
         detail: "Downloading the pinned OpenHands runtime image…",

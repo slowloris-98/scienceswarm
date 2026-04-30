@@ -190,13 +190,13 @@ describe("desktop main", () => {
 
       expect(resolveDesktopRuntimeEnv(app, {
         OLLAMA_MODEL: "gemma4:26b",
-      } as NodeJS.ProcessEnv, appAsarRoot)).toMatchObject({
+      } as unknown as NodeJS.ProcessEnv, appAsarRoot)).toMatchObject({
         OLLAMA_MODEL: "gemma4:26b",
         SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: offlineRuntimeDir,
       });
       expect(resolveDesktopRuntimeEnv(app, {
         OLLAMA_MODEL: "gemma4:26b",
-      } as NodeJS.ProcessEnv, appAsarRoot)).not.toHaveProperty(
+      } as unknown as NodeJS.ProcessEnv, appAsarRoot)).not.toHaveProperty(
         "SCIENCESWARM_DEFAULT_OLLAMA_MODEL",
       );
     } finally {

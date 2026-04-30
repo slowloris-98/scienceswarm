@@ -127,6 +127,7 @@ describe("package.json scripts", () => {
       "node scripts/prepare-desktop-offline-runtime.mjs",
     );
     expect(desktopRuntimePrereqsScript).toContain("offline_runtime_model");
+    expect(desktopRuntimePrereqsScript).toContain("tr '\\n' ' '");
     expect(desktopRuntimePrereqsScript).toContain(
       'SCIENCESWARM_DEFAULT_OLLAMA_MODEL="${SCIENCESWARM_DEFAULT_OLLAMA_MODEL:-${offline_runtime_model:-gemma4:e4b}}"',
     );

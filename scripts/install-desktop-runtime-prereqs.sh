@@ -13,8 +13,8 @@ offline_runtime_model=""
 if [ -n "${SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR:-}" ] \
   && [ -f "$SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR/manifest.json" ]; then
   offline_runtime_model="$(
-    sed -n 's/^[[:space:]]*"model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-      "$SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR/manifest.json" \
+    tr '\n' ' ' < "$SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR/manifest.json" \
+      | sed -n 's/.*"model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
       | head -n 1
   )"
 fi

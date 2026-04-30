@@ -56,6 +56,10 @@ const desktopRuntimePrereqsScript = fs.readFileSync(
   "scripts/install-desktop-runtime-prereqs.sh",
   "utf-8",
 );
+const desktopInstallerDocs = fs.readFileSync(
+  "docs/desktop-installers.md",
+  "utf-8",
+);
 
 describe("package.json scripts", () => {
   // Regression: `next dev` alone falls back to Next.js's built-in default
@@ -130,6 +134,18 @@ describe("package.json scripts", () => {
     expect(desktopRuntimePrereqsScript).toContain("bundled offline runtime files");
     expect(desktopRuntimePrereqsScript).toContain("SCIENCESWARM_SKIP_MODEL_PULL=1");
     expect(desktopRuntimePrereqsScript).not.toContain(".gguf");
+  });
+
+  it("documents offline macOS DMGs as a separate opt-in artifact", () => {
+    expect(desktopInstallerDocs).toContain("desktop:pack:mac:offline");
+    expect(desktopInstallerDocs).toContain("*-offline.dmg");
+    expect(desktopInstallerDocs).toContain("controlled-test artifacts");
+    expect(desktopInstallerDocs).toContain(
+      "SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE=1",
+    );
+    expect(desktopInstallerDocs).toContain(
+      "The workflow builds the default lightweight installers",
+    );
   });
 
   it("keeps desktop installer workflow scripts aligned with package.json", () => {

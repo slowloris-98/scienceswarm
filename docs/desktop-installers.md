@@ -7,9 +7,13 @@ Actions workflow. The workflow produces unsigned artifacts for:
 - Windows NSIS `.exe`
 - Linux AppImage
 
-The installers do not bundle local model weights or the OpenHands runtime image.
-Setup downloads the selected Ollama model on first run, defaulting to
-`gemma4:e4b` with `gemma4:e2b` as the lower-memory option.
+The default release installers do not bundle local model weights or the
+OpenHands runtime image. Setup downloads the selected Ollama model on first run,
+defaulting to `gemma4:e4b` with `gemma4:e2b` as the lower-memory option.
+
+For controlled offline testing, maintainers can also build a separate macOS
+offline DMG that bundles the local runtime payload available on the build
+machine. That artifact is intentionally separate from the default release DMG.
 
 ## Runtime Download Controls
 
@@ -44,6 +48,37 @@ SCIENCESWARM_SKIP_OPENHANDS_PULL=1 npm run desktop:install-runtime
 - `SCIENCESWARM_SKIP_OPENHANDS_PULL=1` installs and starts Docker but leaves the
   OpenHands image download to the in-app setup flow.
 
+## Offline macOS DMG
+
+Build the opt-in offline macOS package only from a machine that already has the
+runtime assets you want to ship:
+
+```bash
+npm run desktop:pack:mac:offline
+```
+
+The offline build runs `desktop:prepare-offline-runtime`, stages the payload
+under `desktop/offline-runtime`, and emits a `*-offline.dmg` artifact. The
+payload can include:
+
+- local Ollama model files for the configured default model
+- a local `Ollama.app`
+- a local `Docker.app`
+- a saved OpenHands Docker image archive
+
+The offline packager fails if the pinned OpenHands image is missing, unless the
+build explicitly sets:
+
+```bash
+SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE=1
+```
+
+Treat offline DMGs as private or controlled-test artifacts unless
+redistribution has been reviewed for the bundled third-party applications,
+model files, and container images. The offline macOS package disables automatic
+code-signing because nested application bundles such as Docker require a
+separate signing and notarization process.
+
 ## Build
 
 Run the workflow manually from GitHub Actions, or push a `v*` tag. Each matrix
@@ -57,6 +92,10 @@ npm run desktop:pack:win      # Windows runner
 npm run desktop:pack:linux    # Linux runner
 npm run desktop:checksums
 ```
+
+The workflow builds the default lightweight installers. It does not build or
+publish the offline DMG; generate that artifact locally when a controlled
+offline installer is required.
 
 The workflow uploads the platform installer plus `SHA256SUMS.txt`.
 
@@ -136,5 +175,6 @@ Before publishing a release, confirm:
   set `SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS=1`.
 - The release notes state that installers are unsigned unless signing and
   notarization have been added for that release.
-- The release notes state that local model weights and the OpenHands image are
-  downloaded during setup, not shipped inside the installer.
+- The release notes state that the default release installers download local
+  model weights and the OpenHands image during setup, and that offline DMGs are
+  separate controlled-test artifacts when provided.

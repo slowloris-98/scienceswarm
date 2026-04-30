@@ -43,4 +43,13 @@ describe("repo local-state guard", () => {
 
     expect(trackedLocalPlans).toEqual([]);
   });
+
+  it("does not track root-level private planning or timing analysis documents", () => {
+    const trackedRootPlanningDocs = listTrackedFiles().filter((file) =>
+      !file.includes("/")
+      && /(^CHAT_TIMING_.+|.+_(ANALYSIS|ENG_PLAN|PLAN|TIMING))\.md$/i.test(file),
+    );
+
+    expect(trackedRootPlanningDocs).toEqual([]);
+  });
 });

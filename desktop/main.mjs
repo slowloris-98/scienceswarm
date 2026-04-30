@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -31,6 +31,9 @@ export function resolveDesktopConfigRoot(app) {
  */
 export function resolveDesktopRuntimeEnv(app, env = process.env, root = projectRoot) {
   const offlineRuntimeDir = resolveDesktopOfflineRuntimeDir(root, env);
+  const offlineRuntimeModel = offlineRuntimeDir
+    ? resolveDesktopOfflineRuntimeModel(offlineRuntimeDir)
+    : null;
   return {
     ...env,
     SCIENCESWARM_CONFIG_ROOT:
@@ -41,6 +44,9 @@ export function resolveDesktopRuntimeEnv(app, env = process.env, root = projectR
             env.SCIENCESWARM_DESKTOP_OFFLINE_ONLY?.trim() || "1",
           SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR:
             env.SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR?.trim() || offlineRuntimeDir,
+          ...(env.OLLAMA_MODEL?.trim() || env.SCIENCESWARM_DEFAULT_OLLAMA_MODEL?.trim() || !offlineRuntimeModel
+            ? {}
+            : { SCIENCESWARM_DEFAULT_OLLAMA_MODEL: offlineRuntimeModel }),
         }
       : {}),
   };
@@ -58,6 +64,19 @@ export function resolveDesktopOfflineRuntimeDir(root = projectRoot, env = proces
     "offline-runtime",
   );
   return existsSync(path.join(candidate, "manifest.json")) ? candidate : null;
+}
+
+export function resolveDesktopOfflineRuntimeModel(offlineRuntimeDir) {
+  if (!offlineRuntimeDir) return null;
+  try {
+    const manifest = JSON.parse(
+      readFileSync(path.join(offlineRuntimeDir, "manifest.json"), "utf8"),
+    );
+    const model = typeof manifest.model === "string" ? manifest.model.trim() : "";
+    return model || null;
+  } catch {
+    return null;
+  }
 }
 
 export function isDesktopFirstLaunchComplete(app) {

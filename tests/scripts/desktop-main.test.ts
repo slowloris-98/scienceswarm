@@ -12,6 +12,7 @@ import {
   resolveDesktopConfigRoot,
   resolveDesktopDiagnostics,
   resolveDesktopOfflineRuntimeDir,
+  resolveDesktopOfflineRuntimeModel,
   resolveDesktopLaunchMarkerPath,
   resolveDesktopRuntimeEnv,
   resolveDesktopStartPath,
@@ -146,7 +147,9 @@ describe("desktop main", () => {
         "offline-runtime",
       );
       mkdirSync(offlineRuntimeDir, { recursive: true });
-      writeFileSync(path.join(offlineRuntimeDir, "manifest.json"), "{}");
+      writeFileSync(path.join(offlineRuntimeDir, "manifest.json"), JSON.stringify({
+        model: "gemma4:e2b",
+      }));
       const app = {
         getPath(name: string) {
           return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
@@ -157,7 +160,58 @@ describe("desktop main", () => {
       expect(resolveDesktopRuntimeEnv(app, {} as NodeJS.ProcessEnv, appAsarRoot)).toMatchObject({
         SCIENCESWARM_DESKTOP_OFFLINE_ONLY: "1",
         SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: offlineRuntimeDir,
+        SCIENCESWARM_DEFAULT_OLLAMA_MODEL: "gemma4:e2b",
       });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("preserves an explicit model override ahead of the offline runtime manifest", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "scienceswarm-app-model-"));
+    try {
+      const appAsarRoot = path.join(root, "Resources", "app.asar");
+      const offlineRuntimeDir = path.join(
+        root,
+        "Resources",
+        "app.asar.unpacked",
+        "desktop",
+        "offline-runtime",
+      );
+      mkdirSync(offlineRuntimeDir, { recursive: true });
+      writeFileSync(path.join(offlineRuntimeDir, "manifest.json"), JSON.stringify({
+        model: "gemma4:e2b",
+      }));
+      const app = {
+        getPath(name: string) {
+          return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
+        },
+      };
+
+      expect(resolveDesktopRuntimeEnv(app, {
+        OLLAMA_MODEL: "gemma4:26b",
+      } as NodeJS.ProcessEnv, appAsarRoot)).toMatchObject({
+        OLLAMA_MODEL: "gemma4:26b",
+        SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: offlineRuntimeDir,
+      });
+      expect(resolveDesktopRuntimeEnv(app, {
+        OLLAMA_MODEL: "gemma4:26b",
+      } as NodeJS.ProcessEnv, appAsarRoot)).not.toHaveProperty(
+        "SCIENCESWARM_DEFAULT_OLLAMA_MODEL",
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("reads the packaged offline runtime model from its manifest", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "scienceswarm-runtime-model-"));
+    try {
+      writeFileSync(path.join(root, "manifest.json"), JSON.stringify({
+        model: " gemma4:e2b ",
+      }));
+
+      expect(resolveDesktopOfflineRuntimeModel(root)).toBe("gemma4:e2b");
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

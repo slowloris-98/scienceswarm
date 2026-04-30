@@ -59,7 +59,7 @@ npm run desktop:pack:mac:offline
 
 The offline build runs `desktop:prepare-offline-runtime`, stages the payload
 under `desktop/offline-runtime`, and emits a `*-offline.dmg` artifact. The
-payload can include:
+macOS offline payload requires:
 
 - local Ollama model files for the configured default model
 - a local `Ollama.app`
@@ -71,6 +71,15 @@ build explicitly sets:
 
 ```bash
 SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE=1
+```
+
+The macOS app bundles are required by default so the resulting DMG can bootstrap
+on a clean Mac without fetching installers. Use these only for intentionally
+partial offline artifacts:
+
+```bash
+SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OLLAMA_APP=1
+SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP=1
 ```
 
 Treat offline DMGs as private or controlled-test artifacts unless

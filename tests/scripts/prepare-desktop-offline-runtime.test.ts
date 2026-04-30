@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   collectOllamaModelPayload,
@@ -10,6 +10,15 @@ import {
   prepareDesktopOfflineRuntime,
   resolveOllamaManifestRelativePath,
 } from "../../scripts/prepare-desktop-offline-runtime.mjs";
+
+const originalPlatform = process.platform;
+
+function setPlatform(value: NodeJS.Platform): void {
+  Object.defineProperty(process, "platform", {
+    configurable: true,
+    value,
+  });
+}
 
 function writeFakeOllamaModel(modelsRoot: string) {
   const manifestDir = path.join(modelsRoot, "manifests", "registry.ollama.ai", "library", "gemma4");
@@ -24,6 +33,10 @@ function writeFakeOllamaModel(modelsRoot: string) {
 }
 
 describe("prepare-desktop-offline-runtime", () => {
+  afterEach(() => {
+    setPlatform(originalPlatform);
+  });
+
   it("resolves Ollama library model manifests", () => {
     expect(resolveOllamaManifestRelativePath("gemma4:e4b")).toBe(
       path.join("manifests", "registry.ollama.ai", "library", "gemma4", "e4b"),
@@ -81,6 +94,85 @@ describe("prepare-desktop-offline-runtime", () => {
         modelsRoot,
         outputDir: path.join(root, "payload"),
       })).toThrow("Required OpenHands Docker image is not present locally");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("fails macOS offline packaging when the Ollama app is missing", () => {
+    setPlatform("darwin");
+    const root = path.join(tmpdir(), `scienceswarm-offline-runtime-missing-ollama-${Date.now()}`);
+    try {
+      const modelsRoot = path.join(root, "models");
+      writeFakeOllamaModel(modelsRoot);
+
+      expect(() => prepareDesktopOfflineRuntime({
+        env: {
+          OLLAMA_APP_PATH: path.join(root, "missing", "Ollama.app"),
+          SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP: "1",
+          SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE: "1",
+        },
+        model: "gemma4:e4b",
+        modelsRoot,
+        outputDir: path.join(root, "payload"),
+      })).toThrow("Required Ollama.app is missing for the offline DMG");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("fails macOS offline packaging when the Docker app is missing", () => {
+    setPlatform("darwin");
+    const root = path.join(tmpdir(), `scienceswarm-offline-runtime-missing-docker-${Date.now()}`);
+    try {
+      const modelsRoot = path.join(root, "models");
+      const ollamaApp = path.join(root, "apps", "Ollama.app");
+      mkdirSync(ollamaApp, { recursive: true });
+      writeFakeOllamaModel(modelsRoot);
+
+      expect(() => prepareDesktopOfflineRuntime({
+        env: {
+          DOCKER_APP_PATH: path.join(root, "missing", "Docker.app"),
+          OLLAMA_APP_PATH: ollamaApp,
+          SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE: "1",
+        },
+        model: "gemma4:e4b",
+        modelsRoot,
+        outputDir: path.join(root, "payload"),
+      })).toThrow("Required Docker.app is missing for the offline DMG");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("copies required macOS apps into the offline payload", () => {
+    setPlatform("darwin");
+    const root = path.join(tmpdir(), `scienceswarm-offline-runtime-apps-${Date.now()}`);
+    try {
+      const modelsRoot = path.join(root, "models");
+      const ollamaApp = path.join(root, "source-apps", "Ollama.app");
+      const dockerApp = path.join(root, "source-apps", "Docker.app");
+      mkdirSync(path.join(ollamaApp, "Contents"), { recursive: true });
+      mkdirSync(path.join(dockerApp, "Contents"), { recursive: true });
+      writeFakeOllamaModel(modelsRoot);
+
+      const { manifest, outputDir } = prepareDesktopOfflineRuntime({
+        env: {
+          DOCKER_APP_PATH: dockerApp,
+          OLLAMA_APP_PATH: ollamaApp,
+          SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE: "1",
+        },
+        model: "gemma4:e4b",
+        modelsRoot,
+        outputDir: path.join(root, "payload"),
+      });
+
+      expect(manifest.apps).toMatchObject({
+        docker: "Docker.app",
+        ollama: "Ollama.app",
+      });
+      expect(existsSync(path.join(outputDir, "apps", "Docker.app", "Contents"))).toBe(true);
+      expect(existsSync(path.join(outputDir, "apps", "Ollama.app", "Contents"))).toBe(true);
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

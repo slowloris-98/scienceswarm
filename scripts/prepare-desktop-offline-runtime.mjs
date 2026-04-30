@@ -134,6 +134,17 @@ function copyAppIfPresent(sourcePath, destinationRoot) {
   return path.relative(destinationRoot, destination);
 }
 
+function copyRequiredApp({ appName, sourcePath, destinationRoot, skipEnvName }) {
+  if (!sourcePath || !existsSync(sourcePath)) {
+    throw new Error(
+      `Required ${appName} is missing for the offline DMG: ${sourcePath}. `
+      + `Install it before building, set its *_APP_PATH override, or set ${skipEnvName}=1 `
+      + "to intentionally build without that app.",
+    );
+  }
+  return copyAppIfPresent(sourcePath, destinationRoot);
+}
+
 function saveDockerImage({ image, outputPath, docker = process.env.DOCKER || "docker" }) {
   const inspect = spawnSync(docker, ["image", "inspect", image], { encoding: "utf8" });
   if (inspect.status !== 0) {
@@ -171,9 +182,21 @@ export function prepareDesktopOfflineRuntime(options = {}) {
   mkdirSync(appsDir, { recursive: true });
   const apps = {};
   if (process.platform === "darwin") {
-    apps.ollama = copyAppIfPresent(env.OLLAMA_APP_PATH || "/Applications/Ollama.app", appsDir);
+    if (!truthy(env.SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OLLAMA_APP)) {
+      apps.ollama = copyRequiredApp({
+        appName: "Ollama.app",
+        sourcePath: env.OLLAMA_APP_PATH || "/Applications/Ollama.app",
+        destinationRoot: appsDir,
+        skipEnvName: "SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OLLAMA_APP",
+      });
+    }
     if (!truthy(env.SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP)) {
-      apps.docker = copyAppIfPresent(env.DOCKER_APP_PATH || "/Applications/Docker.app", appsDir);
+      apps.docker = copyRequiredApp({
+        appName: "Docker.app",
+        sourcePath: env.DOCKER_APP_PATH || "/Applications/Docker.app",
+        destinationRoot: appsDir,
+        skipEnvName: "SCIENCESWARM_DESKTOP_OFFLINE_EXCLUDE_DOCKER_APP",
+      });
     }
   }
 

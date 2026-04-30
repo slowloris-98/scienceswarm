@@ -302,6 +302,63 @@ describe("prepare-desktop-package", () => {
     }
   });
 
+  it("ignores offline runtime sources without a manifest", () => {
+    const root = path.join(tmpdir(), `scienceswarm-desktop-package-invalid-offline-${Date.now()}`);
+    try {
+      const offlineRuntimeSource = path.join(root, "offline-runtime-source");
+      mkdirSync(path.join(root, ".next", "standalone"), { recursive: true });
+      mkdirSync(path.join(root, "desktop"), { recursive: true });
+      mkdirSync(path.join(root, "scripts"), { recursive: true });
+      mkdirSync(path.join(root, "node_modules", "gbrain", "src"), { recursive: true });
+      mkdirSync(offlineRuntimeSource, { recursive: true });
+
+      writeFileSync(path.join(root, ".next", "standalone", "server.js"), "server");
+      writeFileSync(path.join(root, "package-lock.json"), JSON.stringify({ lockfileVersion: 3 }));
+      writeFileSync(path.join(root, "desktop", "main.mjs"), "main");
+      writeFileSync(path.join(root, "desktop", "preload.cjs"), "preload");
+      for (const scriptName of DESKTOP_PACKAGE_SCRIPT_INPUTS) {
+        writeFileSync(path.join(root, "scripts", scriptName), scriptName);
+      }
+      writeFileSync(
+        path.join(root, "node_modules", "gbrain", "package.json"),
+        JSON.stringify({ name: "gbrain", version: "0.21.0", bin: { gbrain: "src/cli.ts" } }),
+      );
+      writeFileSync(path.join(root, "node_modules", "gbrain", "src", "cli.ts"), "#!/usr/bin/env bun\n");
+      writeFileSync(path.join(root, "package.json"), JSON.stringify({
+        name: "scienceswarm",
+        version: "0.1.0",
+        description: "ScienceSwarm",
+        license: "MIT",
+        author: "ScienceSwarm contributors",
+        build: {
+          asar: true,
+          asarUnpack: [".next/standalone/**"],
+          mac: { artifactName: "${productName}-${version}-mac-${arch}.${ext}" },
+          directories: {
+            app: ".desktop-package/app",
+            buildResources: "desktop/build",
+          },
+        },
+      }));
+
+      const { packageDir } = prepareDesktopPackage(root, {
+        env: {
+          SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: "offline-runtime-source",
+          SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR: "offline",
+        },
+      });
+      const stagedPackage = JSON.parse(
+        readFileSync(path.join(packageDir, "package.json"), "utf-8"),
+      );
+
+      expect(existsSync(path.join(packageDir, "desktop", "offline-runtime"))).toBe(false);
+      expect(stagedPackage.build.asarUnpack).not.toContain("desktop/offline-runtime/**");
+      expect(stagedPackage.build.mac.identity).toBeUndefined();
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it("rewrites electron-builder directories for the staged project root", () => {
     expect(createDesktopPackageBuildConfig({
       appId: "ai.scienceswarm.desktop",

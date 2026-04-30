@@ -206,7 +206,9 @@ export function shouldCopyDesktopShellPath(sourcePath, desktopRoot) {
 
 export function resolveDesktopOfflineRuntimeSource(root = projectRoot, env = process.env) {
   const source = env.SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR?.trim();
-  return source ? path.resolve(root, source) : null;
+  if (!source) return null;
+  const resolved = path.resolve(root, source);
+  return existsSync(path.join(resolved, "manifest.json")) ? resolved : null;
 }
 
 export function shouldCopyStandalonePackagePath(sourcePath, standaloneRoot) {

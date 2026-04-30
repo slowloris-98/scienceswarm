@@ -223,6 +223,7 @@ describe("package.json scripts", () => {
     expect(runtimePrereqsScript).toContain(
       "Skipping OpenHands image download because SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS or SCIENCESWARM_SKIP_OPENHANDS_PULL is set.",
     );
+    expect(runtimePrereqsScript).toContain("Loading bundled OpenHands image");
     expect(runtimePrereqsScript.indexOf("Loading bundled OpenHands image")).toBeLessThan(
       runtimePrereqsScript.indexOf("Skipping OpenHands image download"),
     );

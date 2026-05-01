@@ -1039,6 +1039,29 @@ describe("ChatMessage", () => {
     expect(screen.getByTestId("chat-streaming-spinner")).toBeInTheDocument();
   });
 
+  it("renders safe inline links in progress rows and suppresses unsafe targets", () => {
+    render(
+      <ChatMessage
+        role="assistant"
+        content=""
+        progressLog={[
+          {
+            kind: "activity",
+            text: "Review [benchmark docs](https://example.com/bench) before [unsafe target](../api/chat/unified).",
+          },
+        ]}
+        timestamp={new Date("2026-04-21T10:00:00.000Z")}
+        isStreaming
+      />,
+    );
+
+    const safeLink = screen.getByRole("link", { name: "benchmark docs" });
+    expect(safeLink).toHaveAttribute("href", "https://example.com/bench");
+    expect(safeLink).toHaveAttribute("target", "_blank");
+    expect(screen.queryByRole("link", { name: "unsafe target" })).not.toBeInTheDocument();
+    expect(screen.getByText("unsafe target").closest(".text-quiet")).not.toBeNull();
+  });
+
   it("renders headings, lists, and fenced code when a progress row carries block markdown", () => {
     render(
       <ChatMessage

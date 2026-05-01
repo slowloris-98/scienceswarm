@@ -1375,10 +1375,11 @@ function parseEmbedDirective(part: string): {
 }
 
 type InlineMarkdownToken = {
-  type: "code" | "bold" | "italic" | "boldItalic";
+  type: "code" | "bold" | "italic" | "boldItalic" | "link";
   start: number;
   end: number;
   value: string;
+  href?: string;
 };
 
 function isInlineWhitespace(value: string | undefined): boolean {
@@ -1402,6 +1403,29 @@ function findNextInlineMarkdownToken(value: string, fromIndex: number): InlineMa
           end: closingIndex + 1,
           value: value.slice(index + 1, closingIndex),
         };
+      }
+    }
+
+    if (value[index] === "[" && value[index - 1] !== "!") {
+      const labelEnd = value.indexOf("]", index + 1);
+      const hrefStart = labelEnd + 1;
+      if (
+        labelEnd > index + 1
+        && value[hrefStart] === "("
+      ) {
+        const hrefEnd = value.indexOf(")", hrefStart + 1);
+        const href = hrefEnd > hrefStart + 1
+          ? value.slice(hrefStart + 1, hrefEnd).trim()
+          : "";
+        if (hrefEnd > hrefStart + 1 && href.length > 0) {
+          return {
+            type: "link",
+            start: index,
+            end: hrefEnd + 1,
+            value: value.slice(index + 1, labelEnd),
+            href,
+          };
+        }
       }
     }
 
@@ -1478,6 +1502,28 @@ function renderInlineMarkdownLite(value: string, keyPrefix: string) {
           {token.value}
         </code>,
       );
+    } else if (token.type === "link") {
+      const safeHref = sanitizeMarkdownHref(token.href);
+      if (!safeHref) {
+        elements.push(
+          <span key={tokenKey} className="text-quiet">
+            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+          </span>,
+        );
+      } else {
+        const external = safeHref.startsWith("http://") || safeHref.startsWith("https://");
+        elements.push(
+          <a
+            key={tokenKey}
+            href={safeHref}
+            className={ASSISTANT_LINK_CLASS}
+            target={external ? "_blank" : undefined}
+            rel={external ? "noreferrer noopener" : undefined}
+          >
+            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+          </a>,
+        );
+      }
     } else if (token.type === "bold") {
       elements.push(
         <strong key={tokenKey} className="font-semibold">

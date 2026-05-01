@@ -1386,6 +1386,28 @@ function isInlineWhitespace(value: string | undefined): boolean {
   return typeof value === "string" && /\s/.test(value);
 }
 
+function findMarkdownLinkHrefEnd(value: string, hrefContentStart: number): number {
+  let parenDepth = 0;
+  for (let index = hrefContentStart; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === "\\") {
+      index += 1;
+      continue;
+    }
+    if (character === "(") {
+      parenDepth += 1;
+      continue;
+    }
+    if (character === ")") {
+      if (parenDepth === 0) {
+        return index;
+      }
+      parenDepth -= 1;
+    }
+  }
+  return -1;
+}
+
 function findNextInlineMarkdownToken(value: string, fromIndex: number): InlineMarkdownToken | null {
   const emphasisMarkers = [
     { marker: "***", type: "boldItalic" as const },
@@ -1413,7 +1435,7 @@ function findNextInlineMarkdownToken(value: string, fromIndex: number): InlineMa
         labelEnd > index + 1
         && value[hrefStart] === "("
       ) {
-        const hrefEnd = value.indexOf(")", hrefStart + 1);
+        const hrefEnd = findMarkdownLinkHrefEnd(value, hrefStart + 1);
         const href = hrefEnd > hrefStart + 1
           ? value.slice(hrefStart + 1, hrefEnd).trim()
           : "";

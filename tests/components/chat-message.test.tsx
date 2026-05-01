@@ -1062,6 +1062,28 @@ describe("ChatMessage", () => {
     expect(screen.getByText("unsafe target").closest(".text-quiet")).not.toBeNull();
   });
 
+  it("preserves parenthesized URLs in inline progress links", () => {
+    render(
+      <ChatMessage
+        role="assistant"
+        content=""
+        progressLog={[
+          {
+            kind: "activity",
+            text: "Read [Cat page](https://en.wikipedia.org/wiki/Cat_(disambiguation)) next.",
+          },
+        ]}
+        timestamp={new Date("2026-04-21T10:00:00.000Z")}
+        isStreaming
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "Cat page" })).toHaveAttribute(
+      "href",
+      "https://en.wikipedia.org/wiki/Cat_(disambiguation)",
+    );
+  });
+
   it("renders headings, lists, and fenced code when a progress row carries block markdown", () => {
     render(
       <ChatMessage

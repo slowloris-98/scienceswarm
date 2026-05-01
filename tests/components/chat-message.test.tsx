@@ -1036,6 +1036,8 @@ describe("ChatMessage", () => {
     expect(progressLog.querySelector("strong")).toHaveTextContent("Moving forward");
     expect(progressLog.querySelector("em")).toHaveTextContent("embedding");
     expect(progressLog.querySelector("code")).toHaveTextContent("rg");
+    expect(progressLog.querySelector("code")).toHaveClass("text-body");
+    expect(progressLog.querySelector("code")).not.toHaveClass("text-strong");
     expect(screen.getByTestId("chat-streaming-spinner")).toBeInTheDocument();
   });
 

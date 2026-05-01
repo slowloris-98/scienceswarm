@@ -1382,6 +1382,10 @@ type InlineMarkdownToken = {
   href?: string;
 };
 
+interface InlineMarkdownRenderOptions {
+  codeClassName?: string;
+}
+
 function isInlineWhitespace(value: string | undefined): boolean {
   return typeof value === "string" && /\s/.test(value);
 }
@@ -1486,8 +1490,13 @@ function findNextInlineMarkdownToken(value: string, fromIndex: number): InlineMa
   return null;
 }
 
-function renderInlineMarkdownLite(value: string, keyPrefix: string) {
+function renderInlineMarkdownLite(
+  value: string,
+  keyPrefix: string,
+  options: InlineMarkdownRenderOptions = {},
+) {
   const elements: ReactNode[] = [];
+  const codeClassName = options.codeClassName ?? ASSISTANT_INLINE_CODE_CLASS;
   let cursor = 0;
   let plainTextIndex = 0;
   let formattedIndex = 0;
@@ -1519,7 +1528,7 @@ function renderInlineMarkdownLite(value: string, keyPrefix: string) {
       elements.push(
         <code
           key={tokenKey}
-          className={ASSISTANT_INLINE_CODE_CLASS}
+          className={codeClassName}
         >
           {token.value}
         </code>,
@@ -1529,7 +1538,7 @@ function renderInlineMarkdownLite(value: string, keyPrefix: string) {
       if (!safeHref) {
         elements.push(
           <span key={tokenKey} className="text-quiet">
-            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
           </span>,
         );
       } else {
@@ -1542,28 +1551,28 @@ function renderInlineMarkdownLite(value: string, keyPrefix: string) {
             target={external ? "_blank" : undefined}
             rel={external ? "noreferrer noopener" : undefined}
           >
-            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
           </a>,
         );
       }
     } else if (token.type === "bold") {
       elements.push(
         <strong key={tokenKey} className="font-semibold">
-          {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+          {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
         </strong>,
       );
     } else if (token.type === "boldItalic") {
       elements.push(
         <strong key={tokenKey} className="font-semibold">
           <em className="italic">
-            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
           </em>
         </strong>
       );
     } else {
       elements.push(
         <em key={tokenKey} className="italic">
-          {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+          {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
         </em>,
       );
     }
@@ -1573,6 +1582,12 @@ function renderInlineMarkdownLite(value: string, keyPrefix: string) {
   }
 
   return elements;
+}
+
+function renderProgressInlineMarkdown(value: string, keyPrefix: string) {
+  return renderInlineMarkdownLite(value, keyPrefix, {
+    codeClassName: PROGRESS_INLINE_CODE_CLASS,
+  });
 }
 
 function hasProgressMarkdownTable(value: string): boolean {
@@ -2216,7 +2231,7 @@ export function ChatMessage({
               <AssistantProgressTranscript
                 blocks={progressTranscript}
                 compact
-                renderInlineContent={renderInlineMarkdownLite}
+                renderInlineContent={renderProgressInlineMarkdown}
                 shouldRenderMarkdownBlock={shouldRenderProgressMarkdownBlock}
                 renderMarkdownBlock={renderProgressMarkdown}
               />
@@ -2235,7 +2250,7 @@ export function ChatMessage({
           <AssistantProgressTranscript
             blocks={visibleStoredTranscript}
             workingElapsed={workingElapsed}
-            renderInlineContent={renderInlineMarkdownLite}
+            renderInlineContent={renderProgressInlineMarkdown}
             shouldRenderMarkdownBlock={shouldRenderProgressMarkdownBlock}
             renderMarkdownBlock={renderProgressMarkdown}
           />

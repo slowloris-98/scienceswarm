@@ -63,17 +63,19 @@ describe("check-desktop-signing-env", () => {
     }).ok).toBe(true);
   });
 
-  it("accepts a named macOS keychain signing identity", () => {
-    expect(checkDesktopSigningEnv({
-      env: {
-        APPLE_APP_SPECIFIC_PASSWORD: "app-password",
-        APPLE_ID: "developer@example.com",
-        APPLE_TEAM_ID: "TEAMID",
-        CSC_NAME: "Developer ID Application: ScienceSwarm, Inc. (TEAMID)",
-        SCIENCESWARM_REQUIRE_DESKTOP_SIGNING: "true",
-      },
-      target: "macos",
-    }).ok).toBe(true);
+  it("accepts named macOS keychain signing identities", () => {
+    for (const identityVariable of ["CSC_NAME", "MAC_CSC_NAME"] as const) {
+      expect(checkDesktopSigningEnv({
+        env: {
+          APPLE_APP_SPECIFIC_PASSWORD: "app-password",
+          APPLE_ID: "developer@example.com",
+          APPLE_TEAM_ID: "TEAMID",
+          [identityVariable]: "Developer ID Application: ScienceSwarm, Inc. (TEAMID)",
+          SCIENCESWARM_REQUIRE_DESKTOP_SIGNING: "true",
+        },
+        target: "macos",
+      }).ok).toBe(true);
+    }
   });
 
   it("accepts either Windows-specific or shared certificate variables", () => {

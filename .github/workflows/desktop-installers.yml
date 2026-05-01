@@ -217,7 +217,7 @@ jobs:
           fi
 
           if [ "$release_is_draft" != "true" ] && [ "$SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS" != "1" ]; then
-            echo "Release $tag is already published; refusing to upload unsigned installer assets." >&2
+            echo "Release $tag is already published; refusing to upload installer assets." >&2
             echo "Set SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS=1 to intentionally update a published release." >&2
             exit 1
           fi

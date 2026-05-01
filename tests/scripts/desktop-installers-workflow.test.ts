@@ -163,6 +163,8 @@ describe("desktop installers workflow", () => {
     expect(releaseStep).toContain("--notes \"ScienceSwarm desktop installer artifacts.\"");
     expect(releaseStep).toContain("Draft release already exists");
     expect(releaseStep).toContain("SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS=1");
+    expect(releaseStep).toContain("refusing to upload installer assets");
+    expect(releaseStep).not.toContain("refusing to upload unsigned installer assets");
     expect(releaseStep).toContain(
       'checksum_asset="dist/SHA256SUMS-${SCIENCESWARM_DESKTOP_ARTIFACT_PLATFORM}.txt"',
     );

@@ -63,6 +63,19 @@ describe("check-desktop-signing-env", () => {
     }).ok).toBe(true);
   });
 
+  it("accepts a named macOS keychain signing identity", () => {
+    expect(checkDesktopSigningEnv({
+      env: {
+        APPLE_APP_SPECIFIC_PASSWORD: "app-password",
+        APPLE_ID: "developer@example.com",
+        APPLE_TEAM_ID: "TEAMID",
+        CSC_NAME: "Developer ID Application: ScienceSwarm, Inc. (TEAMID)",
+        SCIENCESWARM_REQUIRE_DESKTOP_SIGNING: "true",
+      },
+      target: "macos",
+    }).ok).toBe(true);
+  });
+
   it("accepts either Windows-specific or shared certificate variables", () => {
     expect(getMissingDesktopSigningRequirements("windows", env({
       WIN_CSC_LINK: "base64-cert",

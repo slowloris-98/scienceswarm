@@ -140,8 +140,11 @@ describe("package.json scripts", () => {
 
   it("documents offline macOS DMGs as a separate opt-in artifact", () => {
     expect(desktopInstallerDocs).toContain("desktop:pack:mac:offline");
+    expect(desktopInstallerDocs).toContain("desktop:pack:mac:offline:signed");
     expect(desktopInstallerDocs).toContain("*-offline.dmg");
     expect(desktopInstallerDocs).toContain("controlled-test artifacts");
+    expect(desktopInstallerDocs).toContain("SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME=1");
+    expect(desktopInstallerDocs).toContain("xcrun notarytool submit");
     expect(desktopInstallerDocs).toContain(
       "SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE=1",
     );
@@ -170,6 +173,11 @@ describe("package.json scripts", () => {
     expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR=offline");
     expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("CSC_IDENTITY_AUTO_DISCOVERY=false");
     expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("--mac dmg");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).toContain("desktop:prepare-offline-runtime");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).toContain("desktop:check-signing-env");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).toContain("SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME=1");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).not.toContain("CSC_IDENTITY_AUTO_DISCOVERY=false");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).toContain("--mac dmg");
     expect(pkg.scripts["desktop:pack:win"]).toContain("--win nsis");
     expect(pkg.scripts["desktop:pack:linux"]).toContain("--linux AppImage");
     expect(pkg.build?.directories?.app).toBe(".desktop-package/app");

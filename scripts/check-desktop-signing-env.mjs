@@ -28,6 +28,8 @@ export const DESKTOP_SIGNING_REQUIREMENTS = {
       anyOf: [
         ["CSC_LINK", "CSC_KEY_PASSWORD"],
         ["MAC_CSC_LINK", "MAC_CSC_KEY_PASSWORD"],
+        ["CSC_NAME"],
+        ["MAC_CSC_NAME"],
       ],
     },
   ],

@@ -196,6 +196,30 @@ describe("prepare-desktop-package", () => {
     })).not.toHaveProperty("dependencies");
   });
 
+  it("allows explicitly signed offline macOS package manifests", () => {
+    const buildConfig = createDesktopPackageBuildConfig({
+      asarUnpack: [".next/standalone/**"],
+      files: [
+        "**/*",
+        "!desktop/ollama-models/**",
+        "!desktop/**/*.gguf",
+        "!desktop/**/blobs/**",
+        "!desktop/**/manifests/**",
+      ],
+      mac: { artifactName: "${productName}-${version}-mac-${arch}.${ext}" },
+    }, {
+      artifactFlavor: "offline",
+      disableMacSigning: false,
+      includeOfflineRuntime: true,
+    });
+
+    expect(buildConfig.mac).toEqual({
+      artifactName: "${productName}-${version}-mac-${arch}-offline.${ext}",
+    });
+    expect(buildConfig.asarUnpack).toContain("desktop/offline-runtime/**");
+    expect(buildConfig.files).not.toContain("!desktop/**/blobs/**");
+  });
+
   it("stages an opt-in offline runtime payload without stripping model blobs", () => {
     const root = path.join(tmpdir(), `scienceswarm-desktop-package-offline-${Date.now()}`);
     try {

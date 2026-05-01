@@ -87,9 +87,26 @@ backward-compatible alias for the Docker opt-out.
 
 Treat offline DMGs as private or controlled-test artifacts unless
 redistribution has been reviewed for the bundled third-party applications,
-model files, and container images. The offline macOS package disables automatic
-code-signing because nested application bundles such as Docker require a
-separate signing and notarization process.
+model files, and container images. The default offline macOS package disables
+automatic code-signing because nested application bundles such as Docker
+require a separate signing and notarization process.
+
+After the Developer ID certificate and Apple notarization credentials are
+configured, build the signed offline DMG with:
+
+```bash
+CSC_NAME="Developer ID Application: Example Developer (TEAMID)" \
+npm run desktop:pack:mac:offline:signed
+```
+
+`CSC_NAME` can also be `MAC_CSC_NAME`. CI-style certificate secrets can use
+`CSC_LINK` plus `CSC_KEY_PASSWORD`, or `MAC_CSC_LINK` plus
+`MAC_CSC_KEY_PASSWORD`, instead of a named keychain identity.
+
+The signed offline script sets `SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME=1`
+so the staged package does not force `mac.identity = null`. The unsigned
+`desktop:pack:mac:offline` script still sets `CSC_IDENTITY_AUTO_DISCOVERY=false`
+and remains the safer default for local controlled-test builds.
 
 ## Build
 
@@ -149,7 +166,9 @@ Required signing secrets by platform:
 
 - macOS requires `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`,
   and either `CSC_LINK` plus `CSC_KEY_PASSWORD` or `MAC_CSC_LINK` plus
-  `MAC_CSC_KEY_PASSWORD`.
+  `MAC_CSC_KEY_PASSWORD`. For a certificate already installed in the local
+  keychain, use `CSC_NAME` or `MAC_CSC_NAME` with the exact
+  `Developer ID Application: ... (TEAMID)` identity name.
 - Windows requires either `WIN_CSC_LINK` plus `WIN_CSC_KEY_PASSWORD` or the
   shared `CSC_LINK` plus `CSC_KEY_PASSWORD` pair.
 - Linux AppImage builds do not require signing secrets today.
@@ -158,6 +177,22 @@ For macOS releases, keep notarization enabled only when the Apple account and
 certificate secrets are present. If the workflow is intentionally run without
 signing, publish the unsigned artifacts as test builds rather than production
 installers.
+
+Local notarization after building a signed macOS DMG:
+
+```bash
+xcrun notarytool store-credentials scienceswarm-notary \
+  --apple-id "$APPLE_ID" \
+  --team-id "$APPLE_TEAM_ID" \
+  --password "$APPLE_APP_SPECIFIC_PASSWORD"
+
+xcrun notarytool submit dist/ScienceSwarm-0.1.0-mac-arm64-offline.dmg \
+  --keychain-profile scienceswarm-notary \
+  --wait
+
+xcrun stapler staple dist/ScienceSwarm-0.1.0-mac-arm64-offline.dmg
+xcrun stapler validate dist/ScienceSwarm-0.1.0-mac-arm64-offline.dmg
+```
 
 ## Verify Downloads
 

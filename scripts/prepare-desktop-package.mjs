@@ -211,6 +211,15 @@ export function resolveDesktopOfflineRuntimeSource(root = projectRoot, env = pro
   return existsSync(path.join(resolved, "manifest.json")) ? resolved : null;
 }
 
+export function isTruthyDesktopPackageEnvValue(value) {
+  return /^(1|true|yes|on|required)$/i.test(String(value ?? "").trim());
+}
+
+export function shouldDisableMacSigningForOfflineRuntime(offlineRuntimeSource, env = process.env) {
+  return Boolean(offlineRuntimeSource)
+    && !isTruthyDesktopPackageEnvValue(env.SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME);
+}
+
 export function shouldCopyStandalonePackagePath(sourcePath, standaloneRoot) {
   const relativePath = path.relative(standaloneRoot, sourcePath).split(path.sep).join("/");
   if (!relativePath || relativePath === ".") {
@@ -273,7 +282,7 @@ export function prepareDesktopPackage(root = projectRoot, options = {}) {
     `${JSON.stringify(createDesktopPackageManifest(rootPackage, {
       artifactFlavor: env.SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR || "",
       includeOfflineRuntime: Boolean(offlineRuntimeSource),
-      disableMacSigning: Boolean(offlineRuntimeSource),
+      disableMacSigning: shouldDisableMacSigningForOfflineRuntime(offlineRuntimeSource, env),
     }), null, 2)}\n`,
   );
 

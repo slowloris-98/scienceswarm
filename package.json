@@ -34,6 +34,7 @@
     "desktop:pack:linux": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --linux AppImage --publish never",
     "desktop:pack:mac": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --mac dmg --publish never",
     "desktop:pack:mac:offline": "npm run desktop:prepare-offline-runtime && SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR=.desktop-package/offline-runtime-payload SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR=offline npm run prepare:desktop-package && npm run desktop:verify-package && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --projectDir .desktop-package/app --mac dmg --publish never",
+    "desktop:pack:mac:offline:signed": "npm run desktop:prepare-offline-runtime && SCIENCESWARM_REQUIRE_DESKTOP_SIGNING=1 SCIENCESWARM_DESKTOP_SIGNING_TARGET=macos npm run desktop:check-signing-env && SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR=.desktop-package/offline-runtime-payload SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR=offline SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME=1 npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --mac dmg --publish never",
     "desktop:pack:win": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --win nsis --publish never",
     "start": "./start.sh",
     "start:standalone": "node scripts/start-standalone.mjs",

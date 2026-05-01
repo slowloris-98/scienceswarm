@@ -127,9 +127,13 @@ describe("desktop installers workflow", () => {
     expect(workflow).toContain(
       "Skipping macOS notarization because Apple notarization credentials or signing identity are not configured.",
     );
+    expect(workflow).toContain('codesign --verify --verbose=2 "$dmg_path"');
     expect(workflow).toContain('xcrun notarytool submit "$dmg_path"');
     expect(workflow).toContain('xcrun stapler staple "$dmg_path"');
     expect(workflow).toContain('xcrun stapler validate "$dmg_path"');
+    expect(workflow).toContain(
+      'spctl -a -t open --context context:primary-signature -vvv "$dmg_path"',
+    );
     expect(workflow).toContain('if [ ! -x "$app_builder" ]; then');
     expect(workflow).toContain('blockmap --input="$dmg_path" --output="$dmg_path.blockmap"');
 

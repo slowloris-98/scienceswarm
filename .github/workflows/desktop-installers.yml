@@ -149,6 +149,7 @@ jobs:
           fi
 
           dmg_path="${dmg_paths[0]}"
+          codesign --verify --verbose=2 "$dmg_path"
           xcrun notarytool submit "$dmg_path" \
             --apple-id "$APPLE_ID" \
             --team-id "$APPLE_TEAM_ID" \
@@ -156,6 +157,7 @@ jobs:
             --wait
           xcrun stapler staple "$dmg_path"
           xcrun stapler validate "$dmg_path"
+          spctl -a -t open --context context:primary-signature -vvv "$dmg_path"
 
           case "$(uname -m)" in
             arm64) app_builder="node_modules/app-builder-bin/mac/app-builder_arm64" ;;

@@ -172,6 +172,9 @@
       ],
       "category": "public.app-category.productivity"
     },
+    "dmg": {
+      "sign": true
+    },
     "win": {
       "artifactName": "${productName}-${version}-windows-${arch}.${ext}",
       "target": [

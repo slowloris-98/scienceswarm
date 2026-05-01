@@ -186,7 +186,7 @@ xcrun notarytool store-credentials scienceswarm-notary \
   --team-id "$APPLE_TEAM_ID" \
   --password "$APPLE_APP_SPECIFIC_PASSWORD"
 
-DMG_PATH="$(ls -1 dist/ScienceSwarm-*-mac-*-offline.dmg | head -n 1)"
+DMG_PATH="$(ls -1t dist/ScienceSwarm-*-mac-*-offline.dmg | head -n 1)"
 test -n "$DMG_PATH"
 
 xcrun notarytool submit "$DMG_PATH" \

@@ -49,14 +49,22 @@ describe("check-desktop-signing-env", () => {
     expect(formatDesktopSigningEnvResult(result)).toContain("macOS signing certificate");
   });
 
-  it("accepts complete macOS signing env", () => {
+  it.each([
+    ["shared certificate variables", {
+      CSC_KEY_PASSWORD: "cert-password",
+      CSC_LINK: "base64-cert",
+    }],
+    ["macOS-specific certificate variables", {
+      MAC_CSC_KEY_PASSWORD: "cert-password",
+      MAC_CSC_LINK: "base64-cert",
+    }],
+  ] as const)("accepts complete macOS signing env with %s", (_label, certificateEnv) => {
     expect(checkDesktopSigningEnv({
       env: {
         APPLE_APP_SPECIFIC_PASSWORD: "app-password",
         APPLE_ID: "developer@example.com",
         APPLE_TEAM_ID: "TEAMID",
-        CSC_KEY_PASSWORD: "cert-password",
-        CSC_LINK: "base64-cert",
+        ...certificateEnv,
         SCIENCESWARM_REQUIRE_DESKTOP_SIGNING: "true",
       },
       target: "macos",

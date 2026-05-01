@@ -1208,29 +1208,6 @@ function buildOptionalActivityProgressEntries(
   }));
 }
 
-function buildOpenClawSendPhaseEntries(
-  context: Pick<SendContext, "backend">,
-  phase: "dispatch" | "waiting",
-): MessageProgressEntry[] {
-  if (context.backend !== "openclaw") {
-    return [];
-  }
-
-  return buildProgressEntries(
-    "activity",
-    [
-      phase === "dispatch"
-        ? "Sending request to OpenClaw"
-        : "Waiting for OpenClaw to respond",
-    ],
-    {
-      source: "server",
-      phase: phase === "dispatch" ? "send" : "waiting",
-      status: phase === "dispatch" ? "started" : "running",
-    },
-  );
-}
-
 function normalizeProgressEntryMeta(
   meta: Partial<Omit<MessageProgressEntry, "kind" | "text">>,
   text: string,
@@ -4419,22 +4396,6 @@ export function useUnifiedChat(
       const backendHeader = res.headers.get("X-Chat-Backend");
       const modeHeader = normalizeChatMode(res.headers.get("X-Chat-Mode"));
 
-      if (res.ok && isSendContextCurrent(context)) {
-        const waitingEntries = buildOpenClawSendPhaseEntries(context, "waiting");
-        if (waitingEntries.length > 0) {
-          applyMessagesUpdate((prev) =>
-            prev.map((message) =>
-              message.id === assistantId
-                ? {
-                    ...message,
-                    progressLog: appendProgressLog(message.progressLog, waitingEntries),
-                  }
-                : message,
-            ),
-          );
-        }
-      }
-
       if (contentType.includes("text/event-stream")) {
         const responseBackend = mapResponseBackend(backendHeader) ?? context.backend;
         await consumeSSEStream(res, assistantId, context, content, requestFiles);
@@ -4676,17 +4637,12 @@ export function useUnifiedChat(
           continue;
         }
 
-        const dispatchEntries = buildOpenClawSendPhaseEntries(queued.context, "dispatch");
         applyMessagesUpdate((prev) =>
           prev.map((message) =>
             message.id === queued.assistantId
               ? {
                   ...message,
                   content: "",
-                  progressLog: appendProgressLog(
-                    message.progressLog,
-                    dispatchEntries,
-                  ),
                 }
               : message,
           ),

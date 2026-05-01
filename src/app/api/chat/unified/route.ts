@@ -360,28 +360,6 @@ type ChatTimingMetaName =
   | "first_gateway_event"
   | "final_assistant_text";
 
-type ServerProgressStatus = "started" | "running" | "complete" | "failed";
-
-type ServerProgressEntryPayload = {
-  kind: "activity";
-  text: string;
-  source: "server";
-  timestampMs: number;
-  phase?: string;
-  status?: ServerProgressStatus;
-  label?: string;
-};
-
-type ServerProgressPayload = {
-  text: string;
-  source: "server";
-  timestampMs: number;
-  phase?: string;
-  status?: ServerProgressStatus;
-  label?: string;
-  progressEntries?: ServerProgressEntryPayload[];
-};
-
 function finishChatTimingResponse(
   timing: ChatTimingTelemetry,
   response: Response,
@@ -7745,48 +7723,6 @@ function streamOpenClawResponse(params: {
             },
           });
         };
-        const sendServerProgress = (
-          text: string,
-          meta: Omit<Partial<ServerProgressPayload>, "source" | "text"> = {},
-        ): boolean => {
-          const timestampMs =
-            typeof meta.timestampMs === "number" && Number.isFinite(meta.timestampMs)
-              ? Math.floor(meta.timestampMs)
-              : Date.now();
-          const phase =
-            typeof meta.phase === "string" && meta.phase.trim().length > 0
-              ? meta.phase.trim()
-              : undefined;
-          const label =
-            typeof meta.label === "string" && meta.label.trim().length > 0
-              ? meta.label.trim()
-              : undefined;
-          const payload: ServerProgressPayload = {
-            text,
-            source: "server",
-            timestampMs,
-            ...(phase ? { phase } : {}),
-            ...(meta.status ? { status: meta.status } : {}),
-            ...(label ? { label } : {}),
-            progressEntries: [
-              {
-                kind: "activity",
-                text,
-                source: "server",
-                timestampMs,
-                ...(phase ? { phase } : {}),
-                ...(meta.status ? { status: meta.status } : {}),
-                ...(label ? { label } : {}),
-              },
-            ],
-          };
-          return sendEvent({
-            progress: {
-              type: "server_progress",
-              payload,
-            },
-          });
-        };
         const closeStream = () => {
           if (streamClosed) {
             return;
@@ -7990,21 +7926,6 @@ function streamOpenClawResponse(params: {
             }
 
             const response = await sendOpenClawMessageWithArtifactRetry({
-              onBeforeInitialSend: () => {
-                // Keep both messages ahead of the first gateway event so the
-                // transcript shows immediate human-readable progress even when
-                // OpenClaw's first streamed callback arrives synchronously.
-                sendServerProgress("Sending request to OpenClaw", {
-                  phase: "send",
-                  status: "started",
-                  label: "Send",
-                });
-                sendServerProgress("Waiting for OpenClaw to respond", {
-                  phase: "waiting",
-                  status: "running",
-                  label: "Wait",
-                });
-              },
               sendToOpenClaw: sendToOpenClawWithProgress,
               message:
                 params.preparedMessage ??

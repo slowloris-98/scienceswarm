@@ -2773,7 +2773,7 @@ describe("POST /api/chat/unified", () => {
     infoSpy.mockRestore();
   });
 
-  it("streams plain-language server progress before the first gateway event", async () => {
+  it("does not stream low-signal transport progress before the first gateway event", async () => {
     resolveAgentConfig.mockReturnValue({
       type: "openclaw",
       url: "http://localhost:19002",
@@ -2822,8 +2822,6 @@ describe("POST /api/chat/unified", () => {
             : null;
         return payload?.text === text;
       });
-    const findProgressTextIndex = (text: string) =>
-      events.findIndex((event) => findProgressEvent(text) === event);
     const firstGatewayEventIndex = events.findIndex((event) => {
       const progress =
         event.progress && typeof event.progress === "object" && !Array.isArray(event.progress)
@@ -2832,60 +2830,9 @@ describe("POST /api/chat/unified", () => {
       return progress?.method === "agent";
     });
 
-    expect(findProgressTextIndex("Sending request to OpenClaw")).toBeGreaterThan(-1);
-    expect(findProgressTextIndex("Waiting for OpenClaw to respond")).toBeGreaterThan(-1);
     expect(firstGatewayEventIndex).toBeGreaterThan(-1);
-    expect(findProgressTextIndex("Sending request to OpenClaw")).toBeLessThan(firstGatewayEventIndex);
-    expect(findProgressTextIndex("Waiting for OpenClaw to respond")).toBeLessThan(firstGatewayEventIndex);
-    expect(findProgressTextIndex("Sending request to OpenClaw")).toBeLessThan(
-      findProgressTextIndex("Waiting for OpenClaw to respond"),
-    );
-
-    const sendProgress =
-      findProgressEvent("Sending request to OpenClaw")?.progress as
-        | { payload?: Record<string, unknown> }
-        | undefined;
-    const waitProgress =
-      findProgressEvent("Waiting for OpenClaw to respond")?.progress as
-        | { payload?: Record<string, unknown> }
-        | undefined;
-
-    expect(sendProgress?.payload).toMatchObject({
-      text: "Sending request to OpenClaw",
-      source: "server",
-      phase: "send",
-      status: "started",
-      label: "Send",
-      progressEntries: [
-        {
-          kind: "activity",
-          text: "Sending request to OpenClaw",
-          source: "server",
-          phase: "send",
-          status: "started",
-          label: "Send",
-        },
-      ],
-    });
-    expect(waitProgress?.payload).toMatchObject({
-      text: "Waiting for OpenClaw to respond",
-      source: "server",
-      phase: "waiting",
-      status: "running",
-      label: "Wait",
-      progressEntries: [
-        {
-          kind: "activity",
-          text: "Waiting for OpenClaw to respond",
-          source: "server",
-          phase: "waiting",
-          status: "running",
-          label: "Wait",
-        },
-      ],
-    });
-    expect(sendProgress?.payload?.timestampMs).toEqual(expect.any(Number));
-    expect(waitProgress?.payload?.timestampMs).toEqual(expect.any(Number));
+    expect(findProgressEvent("Sending request to OpenClaw")).toBeUndefined();
+    expect(findProgressEvent("Waiting for OpenClaw to respond")).toBeUndefined();
   });
 
   it("streams opt-in timing meta without a first gateway event when OpenClaw is quiet", async () => {

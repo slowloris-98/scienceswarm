@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isTruthyEnvValue } from "./check-desktop-signing-env.mjs";
 import { isForbiddenDesktopPackageRelativePath } from "./desktop-package-policy.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -211,9 +212,7 @@ export function resolveDesktopOfflineRuntimeSource(root = projectRoot, env = pro
   return existsSync(path.join(resolved, "manifest.json")) ? resolved : null;
 }
 
-export function isTruthyDesktopPackageEnvValue(value) {
-  return /^(1|true|yes|on|required)$/i.test(String(value ?? "").trim());
-}
+export const isTruthyDesktopPackageEnvValue = isTruthyEnvValue;
 
 export function shouldDisableMacSigningForOfflineRuntime(offlineRuntimeSource, env = process.env) {
   return Boolean(offlineRuntimeSource)

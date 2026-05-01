@@ -186,12 +186,15 @@ xcrun notarytool store-credentials scienceswarm-notary \
   --team-id "$APPLE_TEAM_ID" \
   --password "$APPLE_APP_SPECIFIC_PASSWORD"
 
-xcrun notarytool submit dist/ScienceSwarm-0.1.0-mac-arm64-offline.dmg \
+DMG_PATH="$(ls -1 dist/ScienceSwarm-*-mac-*-offline.dmg | head -n 1)"
+test -n "$DMG_PATH"
+
+xcrun notarytool submit "$DMG_PATH" \
   --keychain-profile scienceswarm-notary \
   --wait
 
-xcrun stapler staple dist/ScienceSwarm-0.1.0-mac-arm64-offline.dmg
-xcrun stapler validate dist/ScienceSwarm-0.1.0-mac-arm64-offline.dmg
+xcrun stapler staple "$DMG_PATH"
+xcrun stapler validate "$DMG_PATH"
 ```
 
 ## Verify Downloads

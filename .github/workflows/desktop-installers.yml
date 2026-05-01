@@ -96,9 +96,6 @@ jobs:
       - name: Build desktop installer
         run: npm run ${{ matrix.package-script }}
         env:
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_NAME: ${{ secrets.CSC_NAME }}
@@ -168,6 +165,11 @@ jobs:
               exit 1
               ;;
           esac
+
+          if [ ! -x "$app_builder" ]; then
+            echo "app-builder binary not found or not executable: $app_builder" >&2
+            exit 1
+          fi
 
           "$app_builder" blockmap --input="$dmg_path" --output="$dmg_path.blockmap"
 

@@ -216,7 +216,12 @@ xcrun stapler validate "$DMG_PATH"
 case "$(uname -m)" in
   arm64) APP_BUILDER=node_modules/app-builder-bin/mac/app-builder_arm64 ;;
   x86_64) APP_BUILDER=node_modules/app-builder-bin/mac/app-builder_amd64 ;;
+  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
+if [ ! -x "$APP_BUILDER" ]; then
+  echo "app-builder binary not found or not executable: $APP_BUILDER" >&2
+  exit 1
+fi
 "$APP_BUILDER" blockmap --input="$DMG_PATH" --output="$DMG_PATH.blockmap"
 npm run desktop:checksums
 ```

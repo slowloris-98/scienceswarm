@@ -147,6 +147,8 @@ describe("package.json scripts", () => {
     expect(desktopInstallerDocs).toContain("xcrun notarytool submit");
     expect(desktopInstallerDocs).toContain("grep -v -- '-offline\\\\.dmg$'");
     expect(desktopInstallerDocs).toContain("regenerates the DMG blockmap");
+    expect(desktopInstallerDocs).toContain("Unsupported architecture: $(uname -m)");
+    expect(desktopInstallerDocs).toContain("app-builder binary not found or not executable");
     expect(desktopInstallerDocs).toContain(
       "lightweight DMG plus first-run runtime downloads.",
     );
@@ -221,6 +223,7 @@ describe("package.json scripts", () => {
     expect(desktopInstallersWorkflow).toContain("SCIENCESWARM_REQUIRE_DESKTOP_SIGNING");
     expect(desktopInstallersWorkflow).toContain("Notarize macOS DMG");
     expect(desktopInstallersWorkflow).toContain("xcrun stapler staple");
+    expect(desktopInstallersWorkflow).toContain("app-builder binary not found or not executable");
     expect(desktopInstallersWorkflow).toContain("blockmap --input");
     expect(desktopInstallersWorkflow).toContain("npm run desktop:checksums");
     expect(desktopInstallersWorkflow).toContain("npm run desktop:verify-artifacts");

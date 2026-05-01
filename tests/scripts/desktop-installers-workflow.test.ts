@@ -44,6 +44,15 @@ function workflowTailFrom(line: string) {
   return workflow.slice(index);
 }
 
+function workflowStepBlock(name: string) {
+  const pattern = new RegExp(
+    `(?:^|\\n)\\s*- name: ${escapeRegex(name)}\\n(?<block>[\\s\\S]*?)(?=\\n\\s*- name:|$)`,
+  );
+  const match = workflow.match(pattern);
+  expect(match?.groups?.block, `missing workflow step for ${name}`).toBeDefined();
+  return match?.groups?.block ?? "";
+}
+
 function expectMatrixEntry(entry: {
   artifactName: string;
   artifactPlatform: string;
@@ -121,7 +130,19 @@ describe("desktop installers workflow", () => {
     expect(workflow).toContain('xcrun notarytool submit "$dmg_path"');
     expect(workflow).toContain('xcrun stapler staple "$dmg_path"');
     expect(workflow).toContain('xcrun stapler validate "$dmg_path"');
+    expect(workflow).toContain('if [ ! -x "$app_builder" ]; then');
     expect(workflow).toContain('blockmap --input="$dmg_path" --output="$dmg_path.blockmap"');
+
+    const buildStep = workflowStepBlock("Build desktop installer");
+    expect(buildStep).toContain("CSC_LINK: ${{ secrets.CSC_LINK }}");
+    expect(buildStep).not.toContain("APPLE_ID:");
+    expect(buildStep).not.toContain("APPLE_APP_SPECIFIC_PASSWORD:");
+    expect(buildStep).not.toContain("APPLE_TEAM_ID:");
+
+    const notarizeStep = workflowStepBlock("Notarize macOS DMG");
+    expect(notarizeStep).toContain("APPLE_ID: ${{ secrets.APPLE_ID }}");
+    expect(notarizeStep).toContain("APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}");
+    expect(notarizeStep).toContain("APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}");
 
     const uploadStep = workflowTailFrom("name: Upload installer artifact");
     expect(uploadStep).toContain("if-no-files-found: error");

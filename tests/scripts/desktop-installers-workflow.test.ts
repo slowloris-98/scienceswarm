@@ -110,10 +110,18 @@ describe("desktop installers workflow", () => {
       "run: npm run build:standalone",
       "run: npm run desktop:check-signing-env",
       "run: npm run ${{ matrix.package-script }}",
+      "name: Notarize macOS DMG",
       "run: npm run desktop:checksums",
       "run: npm run desktop:verify-artifacts",
       "name: Upload installer artifact",
     ]);
+    expect(workflow).toContain(
+      "Skipping macOS notarization because Apple notarization credentials or signing identity are not configured.",
+    );
+    expect(workflow).toContain('xcrun notarytool submit "$dmg_path"');
+    expect(workflow).toContain('xcrun stapler staple "$dmg_path"');
+    expect(workflow).toContain('xcrun stapler validate "$dmg_path"');
+    expect(workflow).toContain('blockmap --input="$dmg_path" --output="$dmg_path.blockmap"');
 
     const uploadStep = workflowTailFrom("name: Upload installer artifact");
     expect(uploadStep).toContain("if-no-files-found: error");
@@ -131,6 +139,7 @@ describe("desktop installers workflow", () => {
     expect(releaseStep).toContain('gh release create "$tag"');
     expect(releaseStep).toContain("--verify-tag");
     expect(releaseStep).toContain("--draft");
+    expect(releaseStep).toContain("--notes \"ScienceSwarm desktop installer artifacts.\"");
     expect(releaseStep).toContain("Draft release already exists");
     expect(releaseStep).toContain("SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS=1");
     expect(releaseStep).toContain(

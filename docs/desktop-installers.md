@@ -1,11 +1,15 @@
 # Desktop Installer Release Checklist
 
 ScienceSwarm desktop installers are built by the **Desktop Installers** GitHub
-Actions workflow. The workflow produces unsigned artifacts for:
+Actions workflow. The workflow produces light artifacts for:
 
 - macOS DMG
 - Windows NSIS `.exe`
 - Linux AppImage
+
+Artifacts are unsigned unless signing secrets are configured. When macOS Apple
+Developer credentials and a signing certificate are configured, the macOS job
+also notarizes, staples, and verifies the DMG before checksums are generated.
 
 The default release installers do not bundle local model weights or the
 OpenHands runtime image. Setup downloads the selected Ollama model on first run,
@@ -91,6 +95,11 @@ model files, and container images. The default offline macOS package disables
 automatic code-signing because nested application bundles such as Docker
 require a separate signing and notarization process.
 
+Do not use the offline DMG as the default public notarized macOS release. Apple
+notarization scans nested application bundles and Mach-O files inside archives,
+including bundled Docker/Ollama apps and OpenHands image layers. The public
+notarized path is the lightweight DMG plus first-run runtime downloads.
+
 After the Developer ID certificate and Apple notarization credentials are
 configured, build the signed offline DMG with:
 
@@ -174,9 +183,17 @@ Required signing secrets by platform:
 - Linux AppImage builds do not require signing secrets today.
 
 For macOS releases, keep notarization enabled only when the Apple account and
-certificate secrets are present. If the workflow is intentionally run without
-signing, publish the unsigned artifacts as test builds rather than production
+certificate secrets are present. The workflow skips notarization when those
+secrets are absent. If the workflow is intentionally run without signing,
+publish the unsigned artifacts as test builds rather than production
 installers.
+
+The workflow expects the relevant GitHub Actions secrets when signing is
+enabled: `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`, and one
+macOS certificate path such as `CSC_LINK` plus `CSC_KEY_PASSWORD`,
+`MAC_CSC_LINK` plus `MAC_CSC_KEY_PASSWORD`, `CSC_NAME`, or `MAC_CSC_NAME`.
+After notarization, it staples the ticket and regenerates the DMG blockmap
+before writing checksums.
 
 Local notarization after building a signed macOS DMG:
 
@@ -186,7 +203,7 @@ xcrun notarytool store-credentials scienceswarm-notary \
   --team-id "$APPLE_TEAM_ID" \
   --password "$APPLE_APP_SPECIFIC_PASSWORD"
 
-DMG_PATH="$(ls -1t dist/ScienceSwarm-*-mac-*-offline.dmg | head -n 1)"
+DMG_PATH="$(ls -1t dist/ScienceSwarm-*-mac-*.dmg | grep -v -- '-offline\\.dmg$' | head -n 1)"
 test -n "$DMG_PATH"
 
 xcrun notarytool submit "$DMG_PATH" \
@@ -195,6 +212,13 @@ xcrun notarytool submit "$DMG_PATH" \
 
 xcrun stapler staple "$DMG_PATH"
 xcrun stapler validate "$DMG_PATH"
+
+case "$(uname -m)" in
+  arm64) APP_BUILDER=node_modules/app-builder-bin/mac/app-builder_arm64 ;;
+  x86_64) APP_BUILDER=node_modules/app-builder-bin/mac/app-builder_amd64 ;;
+esac
+"$APP_BUILDER" blockmap --input="$DMG_PATH" --output="$DMG_PATH.blockmap"
+npm run desktop:checksums
 ```
 
 ## Verify Downloads
@@ -228,3 +252,5 @@ Before publishing a release, confirm:
 - The release notes state that the default release installers download local
   model weights and the OpenHands image during setup, and that offline DMGs are
   separate controlled-test artifacts when provided.
+- The macOS `.dmg.blockmap` was generated after stapling if the release DMG was
+  notarized.

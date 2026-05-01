@@ -81,9 +81,95 @@ jobs:
         env:
           SCIENCESWARM_DESKTOP_SIGNING_TARGET: ${{ matrix.os }}
           SCIENCESWARM_REQUIRE_DESKTOP_SIGNING: ${{ vars.SCIENCESWARM_REQUIRE_DESKTOP_SIGNING || '0' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_NAME: ${{ secrets.CSC_NAME }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_NAME: ${{ secrets.MAC_CSC_NAME }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
 
       - name: Build desktop installer
         run: npm run ${{ matrix.package-script }}
+        env:
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_NAME: ${{ secrets.CSC_NAME }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_NAME: ${{ secrets.MAC_CSC_NAME }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+
+      - name: Notarize macOS DMG
+        if: matrix.artifact-platform == 'macos'
+        env:
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_NAME: ${{ secrets.CSC_NAME }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_NAME: ${{ secrets.MAC_CSC_NAME }}
+        run: |
+          set -euo pipefail
+
+          has_apple_credentials=0
+          if [ -n "${APPLE_ID:-}" ] \
+            && [ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ] \
+            && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            has_apple_credentials=1
+          fi
+
+          has_signing_identity=0
+          if { [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; } \
+            || { [ -n "${MAC_CSC_LINK:-}" ] && [ -n "${MAC_CSC_KEY_PASSWORD:-}" ]; } \
+            || [ -n "${CSC_NAME:-}" ] \
+            || [ -n "${MAC_CSC_NAME:-}" ]; then
+            has_signing_identity=1
+          fi
+
+          if [ "$has_apple_credentials" != "1" ] || [ "$has_signing_identity" != "1" ]; then
+            echo "Skipping macOS notarization because Apple notarization credentials or signing identity are not configured."
+            exit 0
+          fi
+
+          shopt -s nullglob
+          dmg_paths=(dist/*.dmg)
+          if [ "${#dmg_paths[@]}" -ne 1 ]; then
+            echo "Expected exactly one macOS DMG to notarize, found ${#dmg_paths[@]}." >&2
+            printf '%s\n' "${dmg_paths[@]}" >&2
+            exit 1
+          fi
+
+          dmg_path="${dmg_paths[0]}"
+          xcrun notarytool submit "$dmg_path" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --wait
+          xcrun stapler staple "$dmg_path"
+          xcrun stapler validate "$dmg_path"
+
+          case "$(uname -m)" in
+            arm64) app_builder="node_modules/app-builder-bin/mac/app-builder_arm64" ;;
+            x86_64) app_builder="node_modules/app-builder-bin/mac/app-builder_amd64" ;;
+            *)
+              echo "Unsupported macOS runner architecture for blockmap regeneration: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+
+          "$app_builder" blockmap --input="$dmg_path" --output="$dmg_path.blockmap"
 
       - name: Generate installer checksums
         run: npm run desktop:checksums
@@ -118,7 +204,7 @@ jobs:
               --verify-tag \
               --draft \
               --title "$tag" \
-              --notes "Unsigned ScienceSwarm desktop installer artifacts."; then
+              --notes "ScienceSwarm desktop installer artifacts."; then
               release_is_draft="true"
             elif release_is_draft="$(release_draft_state 2>/dev/null)" && [ "$release_is_draft" = "true" ]; then
               echo "Draft release already exists for $tag; continuing after matrix create race."

@@ -145,6 +145,11 @@ describe("package.json scripts", () => {
     expect(desktopInstallerDocs).toContain("controlled-test artifacts");
     expect(desktopInstallerDocs).toContain("SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME=1");
     expect(desktopInstallerDocs).toContain("xcrun notarytool submit");
+    expect(desktopInstallerDocs).toContain("grep -v -- '-offline\\\\.dmg$'");
+    expect(desktopInstallerDocs).toContain("regenerates the DMG blockmap");
+    expect(desktopInstallerDocs).toContain(
+      "lightweight DMG plus first-run runtime downloads.",
+    );
     expect(desktopInstallerDocs).toContain(
       "SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE=1",
     );
@@ -214,6 +219,9 @@ describe("package.json scripts", () => {
     expect(desktopInstallersWorkflow).toContain("npm run build:standalone");
     expect(desktopInstallersWorkflow).toContain("npm run desktop:check-signing-env");
     expect(desktopInstallersWorkflow).toContain("SCIENCESWARM_REQUIRE_DESKTOP_SIGNING");
+    expect(desktopInstallersWorkflow).toContain("Notarize macOS DMG");
+    expect(desktopInstallersWorkflow).toContain("xcrun stapler staple");
+    expect(desktopInstallersWorkflow).toContain("blockmap --input");
     expect(desktopInstallersWorkflow).toContain("npm run desktop:checksums");
     expect(desktopInstallersWorkflow).toContain("npm run desktop:verify-artifacts");
     expect(desktopInstallersWorkflow).toContain("CSC_IDENTITY_AUTO_DISCOVERY");

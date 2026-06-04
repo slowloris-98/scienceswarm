@@ -14,6 +14,7 @@
  */
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 
 import { isGbrainRootReady } from "@/lib/brain/root-readiness";
@@ -32,7 +33,9 @@ import {
   type OllamaStatusSummary,
   type OpenClawStatusSummary,
 } from "@/lib/setup/config-status";
+import { resolveSetupConfigRoot } from "@/lib/setup/config-root";
 import { migrateEnvLocalOnce } from "@/lib/setup/env-migration";
+import { createGeneratedUserHandle } from "@/lib/setup/user-handle";
 
 const exec = promisify(execFile);
 
@@ -64,6 +67,27 @@ function getGbrainSnapshot(status: ConfigStatusForRuntime) {
   };
 }
 
+function getDefaultHandle(
+  status: ConfigStatusForRuntime,
+  configRoot = resolveSetupConfigRoot(),
+): string {
+  const savedHandle = status.rawValues.SCIENCESWARM_USER_HANDLE?.trim();
+  if (savedHandle) return savedHandle;
+
+  // Stable but opaque: do not expose OS usernames or computer names in
+  // durable brain attribution metadata. Hashing the local install path
+  // keeps first-run suggestions stable across route-handler reloads.
+  const seed =
+    status.rawValues.SCIENCESWARM_DIR?.trim()
+    || status.rawValues.BRAIN_ROOT?.trim()
+    || process.env.SCIENCESWARM_HOME?.trim()
+    || process.env.SCIENCESWARM_DIR?.trim()
+    || process.env.BRAIN_ROOT?.trim()
+    || configRoot;
+  const digest = createHash("sha256").update(seed).digest("hex");
+  return createGeneratedUserHandle(digest);
+}
+
 /**
  * Probe the local Ollama daemon by invoking `ollama list`. A
  * successful exit means the daemon is running; the parsed stdout
@@ -76,8 +100,8 @@ function getGbrainSnapshot(status: ConfigStatusForRuntime) {
  *
  * We parse stdout line-by-line instead of using `--format json`
  * because older Ollama builds don't support the flag. Matching treats
- * `gemma4` and `gemma4:latest` as the same default model, but keeps
- * other tagged variants distinct.
+ * the recommended `gemma4:e4b` tag and its current `gemma4:latest`
+ * alias as ready, but keeps larger tagged variants distinct.
  *
  * Failure is non-fatal: the /setup UI treats "not running" the same
  * as "unknown daemon" and prompts the user to start it.
@@ -169,7 +193,7 @@ export async function GET(request: Request): Promise<Response> {
   // swallow errors so a migration failure never blocks the status
   // probe — the user will still see the underlying config state.
   try {
-    await migrateEnvLocalOnce(process.cwd());
+    await migrateEnvLocalOnce(resolveSetupConfigRoot());
   } catch (err) {
     console.warn(
       "api/setup/status: env migration failed (non-blocking)",
@@ -178,12 +202,13 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
+    const configRoot = resolveSetupConfigRoot();
     const [status, openclawStatus, ollamaStatus] = await Promise.all([
-      getConfigStatus(process.cwd()),
+      getConfigStatus(configRoot, { includeRuntimeEnv: true }),
       probeOpenClawOrUndefined(),
       probeOllamaOrUndefined(),
     ]);
-    const defaultHandle = (process.env.USER ?? process.env.LOGNAME ?? "").trim();
+    const defaultHandle = getDefaultHandle(status, configRoot);
     const agentType = getConfiguredAgent(status);
     const runtimeEnv = { ...process.env, ...status.rawValues };
     const openHandsEvidence = await readOpenHandsLocalEvidence(runtimeEnv);
@@ -221,6 +246,7 @@ export async function GET(request: Request): Promise<Response> {
       ollamaStatus,
       runtimeContract,
       defaultHandle,
+      desktopMode: process.env.SCIENCESWARM_DESKTOP === "1",
     });
   } catch (err) {
     // Log the specific error server-side so an operator can see what

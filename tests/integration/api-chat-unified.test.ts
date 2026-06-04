@@ -1287,7 +1287,7 @@ describe("GET /api/chat/unified", () => {
     }
   });
 
-  it("defaults configuredLocalModel to gemma4:latest when local provider is selected without OLLAMA_MODEL", async () => {
+  it("defaults configuredLocalModel to gemma4:e4b when local provider is selected without OLLAMA_MODEL", async () => {
     const originalCwd = process.cwd();
     const isolatedCwd = mkdtempSync(
       path.join(tmpdir(), "scienceswarm-chat-health-"),
@@ -1311,7 +1311,7 @@ describe("GET /api/chat/unified", () => {
       });
       localHealthCheck.mockResolvedValueOnce({
         running: true,
-        models: ["gemma4:latest"],
+        models: ["gemma4:e4b"],
         url: "http://localhost:11434",
       });
       vi.stubGlobal(
@@ -1327,7 +1327,48 @@ describe("GET /api/chat/unified", () => {
       expect(response.status).toBe(200);
       const body = await response.json();
       expect(body.llmProvider).toBe("local");
-      expect(body.configuredLocalModel).toBe("gemma4:latest");
+      expect(body.configuredLocalModel).toBe("gemma4:e4b");
+      expect(body.ready).toBe(true);
+    } finally {
+      process.chdir(originalCwd);
+      rmSync(isolatedCwd, { recursive: true, force: true });
+    }
+  });
+
+  it("treats recommended Gemma aliases as installed for local health readiness", async () => {
+    const originalCwd = process.cwd();
+    const isolatedCwd = mkdtempSync(
+      path.join(tmpdir(), "scienceswarm-chat-health-"),
+    );
+
+    process.chdir(isolatedCwd);
+    writeFileSync(
+      path.join(isolatedCwd, ".env"),
+      "LLM_PROVIDER=local\nOLLAMA_MODEL=gemma4:e4b\nAGENT_BACKEND=none\n",
+      "utf8",
+    );
+
+    try {
+      localHealthCheck.mockResolvedValueOnce({
+        running: true,
+        models: ["gemma4"],
+        url: "http://localhost:11434",
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(new Response("ok", { status: 200 })),
+      );
+
+      const request = new Request(
+        "http://localhost/api/chat/unified?action=health",
+      );
+      const response = await GET(request);
+
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.llmProvider).toBe("local");
+      expect(body.configuredLocalModel).toBe("gemma4:e4b");
+      expect(body.ollamaModels).toEqual(["gemma4"]);
       expect(body.ready).toBe(true);
     } finally {
       process.chdir(originalCwd);
@@ -1354,7 +1395,7 @@ describe("GET /api/chat/unified", () => {
       });
       localHealthCheck.mockResolvedValueOnce({
         running: true,
-        models: ["gemma4:latest"],
+        models: ["gemma4:e4b"],
         url: "http://localhost:11434",
       });
       vi.stubGlobal(
@@ -1371,7 +1412,7 @@ describe("GET /api/chat/unified", () => {
       const body = await response.json();
       expect(body.llmProvider).toBe("local");
       expect(body.strictLocalOnly).toBe(true);
-      expect(body.configuredLocalModel).toBe("gemma4:latest");
+      expect(body.configuredLocalModel).toBe("gemma4:e4b");
       expect(body.ready).toBe(true);
     } finally {
       process.chdir(originalCwd);
@@ -1921,11 +1962,11 @@ describe("POST /api/chat/unified", () => {
     isLocalProviderConfigured.mockReturnValue(true);
     localHealthCheck.mockResolvedValueOnce({
       running: true,
-      models: ["gemma4:latest"],
+      models: ["gemma4:e4b"],
       url: "http://localhost:11434",
     });
     hasLocalModel.mockResolvedValueOnce(true);
-    getLocalModel.mockReturnValue("gemma4:latest");
+    getLocalModel.mockReturnValue("gemma4:e4b");
     mockDirectLLMStream("PubMed answer");
 
     const request = new Request("http://localhost/api/chat/command", {
@@ -2014,11 +2055,11 @@ describe("POST /api/chat/unified", () => {
     isLocalProviderConfigured.mockReturnValue(true);
     localHealthCheck.mockResolvedValueOnce({
       running: true,
-      models: ["gemma4:latest"],
+      models: ["gemma4:e4b"],
       url: "http://localhost:11434",
     });
     hasLocalModel.mockResolvedValueOnce(true);
-    getLocalModel.mockReturnValue("gemma4:latest");
+    getLocalModel.mockReturnValue("gemma4:e4b");
 
     const request = new Request("http://localhost/api/chat/unified", {
       method: "POST",
@@ -2732,7 +2773,7 @@ describe("POST /api/chat/unified", () => {
     infoSpy.mockRestore();
   });
 
-  it("streams plain-language server progress before the first gateway event", async () => {
+  it("does not stream low-signal transport progress before the first gateway event", async () => {
     resolveAgentConfig.mockReturnValue({
       type: "openclaw",
       url: "http://localhost:19002",
@@ -2781,8 +2822,6 @@ describe("POST /api/chat/unified", () => {
             : null;
         return payload?.text === text;
       });
-    const findProgressTextIndex = (text: string) =>
-      events.findIndex((event) => findProgressEvent(text) === event);
     const firstGatewayEventIndex = events.findIndex((event) => {
       const progress =
         event.progress && typeof event.progress === "object" && !Array.isArray(event.progress)
@@ -2791,60 +2830,9 @@ describe("POST /api/chat/unified", () => {
       return progress?.method === "agent";
     });
 
-    expect(findProgressTextIndex("Sending request to OpenClaw")).toBeGreaterThan(-1);
-    expect(findProgressTextIndex("Waiting for OpenClaw to respond")).toBeGreaterThan(-1);
     expect(firstGatewayEventIndex).toBeGreaterThan(-1);
-    expect(findProgressTextIndex("Sending request to OpenClaw")).toBeLessThan(firstGatewayEventIndex);
-    expect(findProgressTextIndex("Waiting for OpenClaw to respond")).toBeLessThan(firstGatewayEventIndex);
-    expect(findProgressTextIndex("Sending request to OpenClaw")).toBeLessThan(
-      findProgressTextIndex("Waiting for OpenClaw to respond"),
-    );
-
-    const sendProgress =
-      findProgressEvent("Sending request to OpenClaw")?.progress as
-        | { payload?: Record<string, unknown> }
-        | undefined;
-    const waitProgress =
-      findProgressEvent("Waiting for OpenClaw to respond")?.progress as
-        | { payload?: Record<string, unknown> }
-        | undefined;
-
-    expect(sendProgress?.payload).toMatchObject({
-      text: "Sending request to OpenClaw",
-      source: "server",
-      phase: "send",
-      status: "started",
-      label: "Send",
-      progressEntries: [
-        {
-          kind: "activity",
-          text: "Sending request to OpenClaw",
-          source: "server",
-          phase: "send",
-          status: "started",
-          label: "Send",
-        },
-      ],
-    });
-    expect(waitProgress?.payload).toMatchObject({
-      text: "Waiting for OpenClaw to respond",
-      source: "server",
-      phase: "waiting",
-      status: "running",
-      label: "Wait",
-      progressEntries: [
-        {
-          kind: "activity",
-          text: "Waiting for OpenClaw to respond",
-          source: "server",
-          phase: "waiting",
-          status: "running",
-          label: "Wait",
-        },
-      ],
-    });
-    expect(sendProgress?.payload?.timestampMs).toEqual(expect.any(Number));
-    expect(waitProgress?.payload?.timestampMs).toEqual(expect.any(Number));
+    expect(findProgressEvent("Sending request to OpenClaw")).toBeUndefined();
+    expect(findProgressEvent("Waiting for OpenClaw to respond")).toBeUndefined();
   });
 
   it("streams opt-in timing meta without a first gateway event when OpenClaw is quiet", async () => {
@@ -3138,7 +3126,7 @@ describe("POST /api/chat/unified", () => {
     });
     localHealthCheck.mockResolvedValueOnce({
       running: true,
-      models: ["gemma4:latest"],
+      models: ["gemma4:e4b"],
       url: "http://localhost:11434",
     });
     sendOpenClawMessage.mockResolvedValueOnce("OpenClaw reply");
@@ -4986,64 +4974,85 @@ describe("POST /api/chat/unified", () => {
   });
 
   it("streams actionable recovery guidance when the local model connection fails", async () => {
-    const projectId = "alpha-project-model-outage";
-    createProjectRoot(projectId);
-
-    resolveAgentConfig.mockReturnValue({
-      type: "openclaw",
-      url: "http://localhost:19002",
-    });
-    openClawHealthCheck.mockResolvedValueOnce({
-      status: "connected",
-      gateway: "ws://127.0.0.1:19002",
-      channels: [],
-      agents: 1,
-      sessions: 2,
-    });
-    sendOpenClawMessage.mockResolvedValueOnce(
-      "LLM request failed: network connection error.",
+    const originalCwd = process.cwd();
+    const isolatedCwd = mkdtempSync(
+      path.join(tmpdir(), "scienceswarm-chat-model-outage-"),
     );
+    writeFileSync(
+      path.join(isolatedCwd, ".env"),
+      "SCIENCESWARM_DEFAULT_OLLAMA_MODEL=gemma4:e2b\n",
+    );
+    process.chdir(isolatedCwd);
+    const projectId = "alpha-project-model-outage";
+    try {
+      createProjectRoot(projectId);
+      resolveAgentConfig.mockReturnValue({
+        type: "openclaw",
+        url: "http://localhost:19002",
+      });
+      openClawHealthCheck.mockResolvedValueOnce({
+        status: "connected",
+        gateway: "ws://127.0.0.1:19002",
+        channels: [],
+        agents: 1,
+        sessions: 2,
+      });
+      sendOpenClawMessage.mockResolvedValueOnce(
+        "LLM request failed: network connection error.",
+      );
 
-    const request = new Request("http://localhost/api/chat/unified", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-real-ip": "openclaw-model-outage",
-      },
-      body: JSON.stringify({
-        message:
-          "Please audit the uploaded Hubble 1929 paper for one new reviewer-facing risk and save docs/hubble-1929-dependency-outage-audit.md with one paragraph. Do not revise the manuscript.",
-        files: [
+      const request = new Request("http://localhost/api/chat/unified", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-real-ip": "openclaw-model-outage",
+        },
+        body: JSON.stringify({
+          message:
+            "Please audit the uploaded Hubble 1929 paper for one new reviewer-facing risk and save docs/hubble-1929-dependency-outage-audit.md with one paragraph. Do not revise the manuscript.",
+          files: [
+            {
+              name: "hubble-1929.pdf",
+              size: "552 KB",
+              source: "gbrain",
+              brainSlug: "hubble-1929",
+              workspacePath: "gbrain:hubble-1929",
+            },
+          ],
+          projectId,
+          streamPhases: true,
+        }),
+      });
+
+      const response = await POST(request);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Type")).toContain(
+        "text/event-stream",
+      );
+      const events = await readSseEvents(response);
+      const finalEvent = events.at(-1) ?? {};
+      expect(finalEvent).toMatchObject({
+        text: expect.stringContaining(
+          "local AI model connection is unavailable",
+        ),
+        generatedFiles: [],
+        taskPhases: [
+          { id: "reading-file", label: "Reading file", status: "completed" },
           {
-            name: "hubble-1929.pdf",
-            size: "552 KB",
-            source: "gbrain",
-            brainSlug: "hubble-1929",
-            workspacePath: "gbrain:hubble-1929",
+            id: "importing-result",
+            label: "Importing result",
+            status: "failed",
           },
+          { id: "done", label: "Done", status: "pending" },
         ],
-        projectId,
-        streamPhases: true,
-      }),
-    });
-
-    const response = await POST(request);
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Content-Type")).toContain("text/event-stream");
-    const events = await readSseEvents(response);
-    const finalEvent = events.at(-1) ?? {};
-    expect(finalEvent).toMatchObject({
-      text: expect.stringContaining("local AI model connection is unavailable"),
-      generatedFiles: [],
-      taskPhases: [
-        { id: "reading-file", label: "Reading file", status: "completed" },
-        { id: "importing-result", label: "Importing result", status: "failed" },
-        { id: "done", label: "Done", status: "pending" },
-      ],
-    });
-    expect(finalEvent.text).toEqual(expect.stringContaining("Open Settings"));
-    expect(finalEvent.text).toEqual(expect.stringContaining("gemma4:latest"));
+      });
+      expect(finalEvent.text).toEqual(expect.stringContaining("Open Settings"));
+      expect(finalEvent.text).toEqual(expect.stringContaining("gemma4:e2b"));
+    } finally {
+      process.chdir(originalCwd);
+      rmSync(isolatedCwd, { recursive: true, force: true });
+    }
   });
 
   it("repairs an explicitly requested missing artifact through OpenClaw-authored content", async () => {
@@ -8747,7 +8756,7 @@ describe("POST /api/chat/unified", () => {
     isLocalProviderConfigured.mockReturnValue(true);
     localHealthCheck.mockResolvedValueOnce({
       running: true,
-      models: ["gemma4:latest"],
+      models: ["gemma4:e4b"],
       url: "http://gpu-box.internal:11434",
     });
     enforceCloudPrivacy.mockResolvedValueOnce(

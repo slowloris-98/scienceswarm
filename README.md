@@ -21,8 +21,8 @@ The core system is:
 
 - Keep your research corpus in one workspace instead of scattering it across
   PDFs, notes, scripts, and chat logs
-- Run local-first by default with Ollama and `gemma4:latest`, with optional
-  cloud fallback when you want it
+- Run local-first by default with Ollama and `gemma4:e4b`, downloaded during
+  setup, with optional cloud fallback when you want it
 - Capture and organize work across chat, uploads, study pages, and optional
   Telegram/OpenClaw flows
 - Use one product for literature review, study memory, agent-assisted coding,
@@ -101,6 +101,48 @@ offers a `generic_scientist` preset. Existing brains are not auto-renamed; use
 the `bridge-research-layout` maintenance action to preview legacy `wiki/*`
 homes and optionally create non-destructive README bridges for the canonical
 research-first layout.
+
+### Desktop Installer Artifacts
+
+Maintainers can build unsigned desktop installer artifacts from GitHub Actions
+with the **Desktop Installers** workflow, or by pushing a `v*` tag. The workflow
+builds the standalone Next.js bundle, uploads workflow artifacts, and on `v*`
+tag builds uploads the installer files to the matching GitHub Release:
+
+- macOS: DMG
+- Windows: NSIS `.exe`
+- Linux: AppImage
+
+Local package commands are available when you need to reproduce one platform
+target in its native environment:
+
+```bash
+npm run build:standalone
+npm run desktop:pack:mac
+npm run desktop:pack:win
+npm run desktop:pack:linux
+npm run desktop:checksums
+```
+
+Desktop installers do not bundle local model weights or the OpenHands runtime
+image. Setup downloads the selected Ollama model instead, defaulting to
+`gemma4:e4b` and offering `gemma4:e2b` as the lower-memory option. Maintainers
+can override the runtime setup model with `OLLAMA_MODEL`, defer all heavy
+downloads with `SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS=1`, defer only the model
+pull with `SCIENCESWARM_SKIP_MODEL_PULL=1`, or defer only the OpenHands image
+pull with `SCIENCESWARM_SKIP_OPENHANDS_PULL=1`. Packaging stages a minimal
+desktop app under `.desktop-package/app` so installer builds do not scan or ship the
+repository's development `node_modules`. Each uploaded workflow artifact also
+includes `SHA256SUMS.txt` for local download verification; tag release uploads
+use platform-specific checksum assets such as `SHA256SUMS-macos.txt` so
+platform jobs do not overwrite each other. If the tag does not already have a
+release, the workflow creates a draft release so maintainers can review
+unsigned artifacts before publishing. The workflow refuses to update a
+published release by default; set `SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS=1`
+only when intentionally replacing unsigned assets on an already published
+release. See
+[`docs/desktop-installers.md`](docs/desktop-installers.md) for the release
+checklist and runtime-download controls.
 
 ### Windows via WSL2
 
@@ -233,7 +275,7 @@ npm run test -- tests/integration/api-runtime-preview.test.ts tests/integration/
 ```
 
 The minimum manual smoke is: confirm OpenClaw local chat still works with the
-default `gemma4:latest` model, local-only policy blocks third-party destinations, cloud-ok
+downloaded default `gemma4:e4b` model, local-only policy blocks third-party destinations, cloud-ok
 policy shows a preview and approval gate, destination health renders missing or
 not-authenticated CLIs without crashing settings, and historical sessions remain
 readable.

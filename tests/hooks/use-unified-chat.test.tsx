@@ -1437,13 +1437,17 @@ describe("useUnifiedChat persistence", () => {
     expect(storedAssistant?.progressLog).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
+          text: "Read docs/results_table.csv",
+        }),
+      ]),
+    );
+    expect(storedAssistant?.progressLog).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
           text: "Sending request to OpenClaw",
         }),
         expect.objectContaining({
           text: "Waiting for OpenClaw to respond",
-        }),
-        expect.objectContaining({
-          text: "Read docs/results_table.csv",
         }),
       ]),
     );
@@ -1757,7 +1761,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "disconnected",
           llmProvider: "local",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
         });
       }
@@ -3946,7 +3950,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "connected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -4110,7 +4114,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "connected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -5200,8 +5204,8 @@ describe("useUnifiedChat persistence", () => {
       expect(screen.getByTestId("message-log").textContent).toContain("assistant:Done");
     });
     const progressLog = screen.getByTestId("progress-log").textContent ?? "";
-    expect(progressLog).toContain("assistant:activity:Sending request to OpenClaw");
-    expect(progressLog).toContain("activity:Waiting for OpenClaw to respond");
+    expect(progressLog).not.toContain("Sending request to OpenClaw");
+    expect(progressLog).not.toContain("Waiting for OpenClaw to respond");
     expect(progressLog).toContain("activity:Read docs/results_table.csv");
     expect(screen.getByTestId("activity-log").textContent).not.toContain(
       "Tool read_file: docs/results_table.csv",
@@ -5211,7 +5215,7 @@ describe("useUnifiedChat persistence", () => {
     );
   });
 
-  it("records structured metadata for server send phases and agent tool progress", async () => {
+  it("records structured metadata for agent tool progress without transport chatter", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
@@ -5289,8 +5293,8 @@ describe("useUnifiedChat persistence", () => {
     });
 
     const progressMeta = screen.getByTestId("progress-log-meta").textContent ?? "";
-    expect(progressMeta).toMatch(/assistant:server\/send\/started\/Send\/\d+/);
-    expect(progressMeta).toMatch(/server\/waiting\/running\/Wait\/\d+/);
+    expect(progressMeta).not.toContain("server/send/started/Send");
+    expect(progressMeta).not.toContain("server/waiting/running/Wait");
     expect(progressMeta).toMatch(/agent\/start\/started\/Read\/\d+/);
   });
 
@@ -5365,7 +5369,7 @@ describe("useUnifiedChat persistence", () => {
     expect(progressLog).not.toContain("duplicate top-level narration");
   });
 
-  it("narrates the OpenClaw send phases before the first stream delta arrives", async () => {
+  it("keeps the pending OpenClaw turn quiet before the first stream delta arrives", async () => {
     const deferredStream = createDeferredSseResponse();
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -5413,13 +5417,9 @@ describe("useUnifiedChat persistence", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
-    await waitFor(() => {
-      const progressLog = screen.getByTestId("progress-log").textContent ?? "";
-      expect(progressLog).toContain("assistant:activity:Sending request to OpenClaw");
-      expect(progressLog).toContain("activity:Waiting for OpenClaw to respond");
-    });
-
     const progressLog = screen.getByTestId("progress-log").textContent ?? "";
+    expect(progressLog).not.toContain("Sending request to OpenClaw");
+    expect(progressLog).not.toContain("Waiting for OpenClaw to respond");
     expect(progressLog).not.toContain("Turn started");
     expect(progressLog).not.toContain("Turn finished");
     const activityLog = screen.getByTestId("activity-log").textContent ?? "";
@@ -5744,7 +5744,7 @@ describe("useUnifiedChat persistence", () => {
     });
 
     const progressLog = screen.getByTestId("progress-log").textContent ?? "";
-    expect(progressLog).toContain("assistant:activity:Sending request to OpenClaw");
+    expect(progressLog).not.toContain("Sending request to OpenClaw");
     expect(progressLog).not.toContain("activity:Waiting for OpenClaw to respond");
   });
 
@@ -6570,7 +6570,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "disconnected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -6633,7 +6633,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "disconnected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -6699,7 +6699,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "disconnected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -6799,7 +6799,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "connected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -6910,7 +6910,7 @@ describe("useUnifiedChat persistence", () => {
       nanoclaw: "disconnected",
       openhands: "connected",
       ollama: "connected",
-      ollamaModels: ["gemma4:latest"],
+      ollamaModels: ["gemma4:e4b"],
       configuredLocalModel: "gemma4",
       llmProvider: "local",
     }));
@@ -6938,7 +6938,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "connected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -7013,7 +7013,7 @@ describe("useUnifiedChat persistence", () => {
             nanoclaw: "disconnected",
             openhands: "connected",
             ollama: "connected",
-            ollamaModels: ["gemma4:latest"],
+            ollamaModels: ["gemma4:e4b"],
             configuredLocalModel: "gemma4",
             llmProvider: "local",
           });
@@ -7025,7 +7025,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "connected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -7095,7 +7095,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "connected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });
@@ -7160,7 +7160,7 @@ describe("useUnifiedChat persistence", () => {
             nanoclaw: "disconnected",
             openhands: "connected",
             ollama: "connected",
-            ollamaModels: ["gemma4:latest"],
+            ollamaModels: ["gemma4:e4b"],
             configuredLocalModel: "gemma4",
             llmProvider: "local",
           });
@@ -7172,7 +7172,7 @@ describe("useUnifiedChat persistence", () => {
           nanoclaw: "disconnected",
           openhands: "connected",
           ollama: "connected",
-          ollamaModels: ["gemma4:latest"],
+          ollamaModels: ["gemma4:e4b"],
           configuredLocalModel: "gemma4",
           llmProvider: "local",
         });

@@ -14,7 +14,10 @@ import {
   PROGRESS_SECTION_META,
   type ProgressTranscriptBlock,
 } from "@/components/research/assistant-progress-transcript";
-import { inferProgressEntryLabel } from "@/lib/chat-progress-label";
+import {
+  inferProgressEntryLabel,
+  isLowSignalOpenClawTransportProgressText,
+} from "@/lib/chat-progress-label";
 import { Spinner } from "@/components/spinner";
 
 // ── Channel badges ─────────────────────────────────────────────
@@ -90,6 +93,17 @@ function sanitizeEmbedHeight(value: string | undefined, fallback: string): strin
     : /* em / rem */ 200;
   const clamped = Math.min(n, max);
   return `${clamped}${unit}`;
+}
+
+function isVisibleProgressEntry(entry: MessageProgressEntry): boolean {
+  if (entry.kind !== "activity") {
+    return true;
+  }
+  return !isLowSignalOpenClawTransportProgressText(entry.text);
+}
+
+function isVisibleActivityLine(line: string): boolean {
+  return !isLowSignalOpenClawTransportProgressText(line);
 }
 
 function getVideoMimeType(ext: string): string | undefined {
@@ -1361,14 +1375,41 @@ function parseEmbedDirective(part: string): {
 }
 
 type InlineMarkdownToken = {
-  type: "code" | "bold" | "italic" | "boldItalic";
+  type: "code" | "bold" | "italic" | "boldItalic" | "link";
   start: number;
   end: number;
   value: string;
+  href?: string;
 };
+
+interface InlineMarkdownRenderOptions {
+  codeClassName?: string;
+}
 
 function isInlineWhitespace(value: string | undefined): boolean {
   return typeof value === "string" && /\s/.test(value);
+}
+
+function findMarkdownLinkHrefEnd(value: string, hrefContentStart: number): number {
+  let parenDepth = 0;
+  for (let index = hrefContentStart; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === "\\") {
+      index += 1;
+      continue;
+    }
+    if (character === "(") {
+      parenDepth += 1;
+      continue;
+    }
+    if (character === ")") {
+      if (parenDepth === 0) {
+        return index;
+      }
+      parenDepth -= 1;
+    }
+  }
+  return -1;
 }
 
 function findNextInlineMarkdownToken(value: string, fromIndex: number): InlineMarkdownToken | null {
@@ -1388,6 +1429,29 @@ function findNextInlineMarkdownToken(value: string, fromIndex: number): InlineMa
           end: closingIndex + 1,
           value: value.slice(index + 1, closingIndex),
         };
+      }
+    }
+
+    if (value[index] === "[" && value[index - 1] !== "!") {
+      const labelEnd = value.indexOf("]", index + 1);
+      const hrefStart = labelEnd + 1;
+      if (
+        labelEnd > index + 1
+        && value[hrefStart] === "("
+      ) {
+        const hrefEnd = findMarkdownLinkHrefEnd(value, hrefStart + 1);
+        const href = hrefEnd > hrefStart + 1
+          ? value.slice(hrefStart + 1, hrefEnd).trim()
+          : "";
+        if (hrefEnd > hrefStart + 1 && href.length > 0) {
+          return {
+            type: "link",
+            start: index,
+            end: hrefEnd + 1,
+            value: value.slice(index + 1, labelEnd),
+            href,
+          };
+        }
       }
     }
 
@@ -1426,8 +1490,13 @@ function findNextInlineMarkdownToken(value: string, fromIndex: number): InlineMa
   return null;
 }
 
-function renderInlineMarkdownLite(value: string, keyPrefix: string) {
+function renderInlineMarkdownLite(
+  value: string,
+  keyPrefix: string,
+  options: InlineMarkdownRenderOptions = {},
+) {
   const elements: ReactNode[] = [];
+  const codeClassName = options.codeClassName ?? ASSISTANT_INLINE_CODE_CLASS;
   let cursor = 0;
   let plainTextIndex = 0;
   let formattedIndex = 0;
@@ -1459,29 +1528,51 @@ function renderInlineMarkdownLite(value: string, keyPrefix: string) {
       elements.push(
         <code
           key={tokenKey}
-          className={ASSISTANT_INLINE_CODE_CLASS}
+          className={codeClassName}
         >
           {token.value}
         </code>,
       );
+    } else if (token.type === "link") {
+      const safeHref = sanitizeMarkdownHref(token.href);
+      if (!safeHref) {
+        elements.push(
+          <span key={tokenKey} className="text-quiet">
+            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
+          </span>,
+        );
+      } else {
+        const external = safeHref.startsWith("http://") || safeHref.startsWith("https://");
+        elements.push(
+          <a
+            key={tokenKey}
+            href={safeHref}
+            className={ASSISTANT_LINK_CLASS}
+            target={external ? "_blank" : undefined}
+            rel={external ? "noreferrer noopener" : undefined}
+          >
+            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
+          </a>,
+        );
+      }
     } else if (token.type === "bold") {
       elements.push(
         <strong key={tokenKey} className="font-semibold">
-          {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+          {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
         </strong>,
       );
     } else if (token.type === "boldItalic") {
       elements.push(
         <strong key={tokenKey} className="font-semibold">
           <em className="italic">
-            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+            {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
           </em>
         </strong>
       );
     } else {
       elements.push(
         <em key={tokenKey} className="italic">
-          {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`)}
+          {renderInlineMarkdownLite(token.value, `${tokenKey}-inner`, options)}
         </em>,
       );
     }
@@ -1491,6 +1582,12 @@ function renderInlineMarkdownLite(value: string, keyPrefix: string) {
   }
 
   return elements;
+}
+
+function renderProgressInlineMarkdown(value: string, keyPrefix: string) {
+  return renderInlineMarkdownLite(value, keyPrefix, {
+    codeClassName: PROGRESS_INLINE_CODE_CLASS,
+  });
 }
 
 function hasProgressMarkdownTable(value: string): boolean {
@@ -1895,11 +1992,11 @@ export function ChatMessage({
       : [];
   const visibleActivityLog =
     role === "assistant" && Array.isArray(activityLog) && activityLog.length > 0
-      ? activityLog
+      ? activityLog.filter(isVisibleActivityLine)
       : [];
   const storedProgressLog =
     role === "assistant" && Array.isArray(progressLog) && progressLog.length > 0
-      ? progressLog
+      ? progressLog.filter(isVisibleProgressEntry)
       : [];
   const hasLegacyProgressFields =
     role === "assistant"
@@ -2134,7 +2231,7 @@ export function ChatMessage({
               <AssistantProgressTranscript
                 blocks={progressTranscript}
                 compact
-                renderInlineContent={renderInlineMarkdownLite}
+                renderInlineContent={renderProgressInlineMarkdown}
                 shouldRenderMarkdownBlock={shouldRenderProgressMarkdownBlock}
                 renderMarkdownBlock={renderProgressMarkdown}
               />
@@ -2153,7 +2250,7 @@ export function ChatMessage({
           <AssistantProgressTranscript
             blocks={visibleStoredTranscript}
             workingElapsed={workingElapsed}
-            renderInlineContent={renderInlineMarkdownLite}
+            renderInlineContent={renderProgressInlineMarkdown}
             shouldRenderMarkdownBlock={shouldRenderProgressMarkdownBlock}
             renderMarkdownBlock={renderProgressMarkdown}
           />

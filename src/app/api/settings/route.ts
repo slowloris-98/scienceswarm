@@ -4,7 +4,7 @@
 
 import { exec, execFile, spawn, type ExecException } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { resolve, join, dirname } from "node:path";
+import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 
 import { isStrictLocalOnlyEnabled } from "@/lib/env-flags";
@@ -13,6 +13,7 @@ import { isLocalRequest } from "@/lib/local-guard";
 import { isSupportedOpenAIModel, resolveOpenAIModel } from "@/lib/openai-models";
 import { getOllamaInstallStatus } from "@/lib/ollama-install";
 import { ollamaModelsMatch } from "@/lib/ollama-models";
+import { resolveConfiguredLocalModel } from "@/lib/runtime/model-catalog";
 import {
   listPendingTelegramPairingRequests,
   selectLatestPendingTelegramPairing,
@@ -26,8 +27,8 @@ import {
   writeEnvFileAtomic,
   type EnvDocument,
 } from "@/lib/setup/env-writer";
-
-const ENV_PATH = resolve(process.cwd(), ".env");
+import { resolveSetupEnvPath } from "@/lib/setup/config-root";
+import { isValidUserHandle } from "@/lib/setup/user-handle";
 
 type OllamaPullStatus = "running" | "completed" | "failed";
 
@@ -372,7 +373,7 @@ function maskKey(key: string | undefined): string | null {
  */
 async function loadEnvDocument(): Promise<EnvDocument> {
   try {
-    return parseEnvFile(await readFile(ENV_PATH, "utf-8"));
+    return parseEnvFile(await readFile(resolveSetupEnvPath(), "utf-8"));
   } catch {
     return { lines: [], newline: "\n", trailingNewline: true };
   }
@@ -386,7 +387,7 @@ async function loadEnvDocument(): Promise<EnvDocument> {
 async function readEnvFile(): Promise<Record<string, string>> {
   const entries: Record<string, string> = {};
   try {
-    const doc = parseEnvFile(await readFile(ENV_PATH, "utf-8"));
+    const doc = parseEnvFile(await readFile(resolveSetupEnvPath(), "utf-8"));
     for (const line of doc.lines) {
       if (line.type === "entry") {
         entries[line.key] = line.value;
@@ -425,7 +426,7 @@ async function setEnvValue(key: string, value: string): Promise<void> {
   const updates: Record<string, string | null> = { [key]: sanitized };
   const nextDoc = mergeEnvValues(doc, updates);
   const serialized = serializeEnvDocument(nextDoc);
-  await writeEnvFileAtomic(ENV_PATH, serialized);
+  await writeEnvFileAtomic(resolveSetupEnvPath(), serialized);
 
   // Also update process.env so subsequent reads pick it up
   process.env[key] = sanitized;
@@ -566,7 +567,7 @@ export async function GET(): Promise<Response> {
     llmProvider: strictLocalOnly ? "local" : (env.LLM_PROVIDER || "openai"),
     strictLocalOnly,
     ollamaUrl: env.OLLAMA_URL || getOllamaUrl(),
-    ollamaModel: env.OLLAMA_MODEL || "gemma4",
+    ollamaModel: resolveConfiguredLocalModel(env),
     userHandle: env.SCIENCESWARM_USER_HANDLE || "",
     userEmail: env.GIT_USER_EMAIL || "",
     telegramPhone: env.TELEGRAM_PHONE || "",
@@ -797,6 +798,15 @@ export async function POST(request: Request): Promise<Response> {
     /* ---- Identity ---- */
     case "save-user-handle": {
       const handle = body.userHandle?.trim() ?? "";
+      if (!isValidUserHandle(handle)) {
+        return Response.json(
+          {
+            error:
+              "Handle must be 1-64 chars, letters/digits/._- only.",
+          },
+          { status: 400 },
+        );
+      }
       await setEnvValue("SCIENCESWARM_USER_HANDLE", handle);
       return Response.json({ ok: true, userHandle: handle });
     }
@@ -930,10 +940,10 @@ export async function POST(request: Request): Promise<Response> {
      *
      * The third was previously absent, so the OllamaSection component
      * could never leave its "running-missing-model" state even on a
-     * machine where gemma4 was already pulled. The `models` array
-     * already comes back from `/api/tags`; we treat `gemma4` and
-     * `gemma4:latest` as the same default model, but other tagged
-     * variants such as `gemma4:26b` remain distinct.
+     * machine where the default Gemma model was already pulled. The
+     * `models` array already comes back from `/api/tags`; matching is
+     * tag-aware so `gemma4:e4b` is distinct from larger variants such
+     * as `gemma4:26b`.
      */
     case "local-health": {
       const { healthCheck: localHealth } = await import("@/lib/local-llm");
@@ -950,6 +960,43 @@ export async function POST(request: Request): Promise<Response> {
         ...installStatus,
         hasRecommendedModel,
       });
+    }
+
+    case "prepare-openhands": {
+      const { openhandsDockerTask } = await import(
+        "@/lib/setup/install-tasks/openhands-docker"
+      );
+      const events = [];
+      for await (const event of openhandsDockerTask.run({
+        handle: "settings",
+        repoRoot: process.cwd(),
+      })) {
+        events.push(event);
+      }
+
+      let terminal = null;
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        const event = events[index];
+        if (
+          event.status === "succeeded"
+          || event.status === "skipped"
+          || event.status === "failed"
+        ) {
+          terminal = event;
+          break;
+        }
+      }
+      const ok = terminal?.status === "succeeded";
+      return Response.json(
+        {
+          ok,
+          status: terminal?.status ?? "failed",
+          detail: terminal?.detail ?? null,
+          error: terminal?.error ?? null,
+          events,
+        },
+        { status: ok ? 200 : terminal?.status === "skipped" ? 409 : 500 },
+      );
     }
 
     case "install-ollama": {

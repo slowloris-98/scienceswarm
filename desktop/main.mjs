@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -21,8 +21,77 @@ export function resolveDesktopLaunchMarkerPath(app) {
   return path.join(app.getPath("userData"), "desktop-first-launch.json");
 }
 
+export function resolveDesktopConfigRoot(app) {
+  return app.getPath("userData");
+}
+
+/**
+ * @param {{ getPath(name: string): string }} app
+ * @param {DesktopEnv} env
+ */
+export function resolveDesktopRuntimeEnv(app, env = process.env, root = projectRoot) {
+  const offlineRuntimeDir = resolveDesktopOfflineRuntimeDir(root, env);
+  const offlineRuntimeModel = offlineRuntimeDir
+    ? resolveDesktopOfflineRuntimeModel(offlineRuntimeDir)
+    : null;
+  return {
+    ...env,
+    SCIENCESWARM_CONFIG_ROOT:
+      env.SCIENCESWARM_CONFIG_ROOT?.trim() || resolveDesktopConfigRoot(app),
+    ...(offlineRuntimeDir
+      ? {
+          SCIENCESWARM_DESKTOP_OFFLINE_ONLY:
+            env.SCIENCESWARM_DESKTOP_OFFLINE_ONLY?.trim() || "1",
+          SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR:
+            env.SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR?.trim() || offlineRuntimeDir,
+          ...(env.OLLAMA_MODEL?.trim() || env.SCIENCESWARM_DEFAULT_OLLAMA_MODEL?.trim() || !offlineRuntimeModel
+            ? {}
+            : { SCIENCESWARM_DEFAULT_OLLAMA_MODEL: offlineRuntimeModel }),
+        }
+      : {}),
+  };
+}
+
+export function resolveDesktopOfflineRuntimeDir(root = projectRoot, env = process.env) {
+  const configured = env.SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR?.trim();
+  if (configured) {
+    return existsSync(path.join(configured, "manifest.json")) ? configured : null;
+  }
+
+  const candidate = path.join(
+    root.replace(/\.asar(?=$|[\\/])/, ".asar.unpacked"),
+    "desktop",
+    "offline-runtime",
+  );
+  return existsSync(path.join(candidate, "manifest.json")) ? candidate : null;
+}
+
+export function resolveDesktopOfflineRuntimeModel(offlineRuntimeDir) {
+  if (!offlineRuntimeDir) return null;
+  try {
+    const manifest = JSON.parse(
+      readFileSync(path.join(offlineRuntimeDir, "manifest.json"), "utf8"),
+    );
+    const model = typeof manifest.model === "string" ? manifest.model.trim() : "";
+    return model || null;
+  } catch {
+    return null;
+  }
+}
+
 export function isDesktopFirstLaunchComplete(app) {
   return existsSync(resolveDesktopLaunchMarkerPath(app));
+}
+
+export function isTruthyDesktopEnvValue(value) {
+  return /^(1|true|yes|on)$/i.test(String(value ?? "").trim());
+}
+
+/**
+ * @param {DesktopEnv} env
+ */
+export function shouldForceDesktopSetup(env = process.env) {
+  return isTruthyDesktopEnvValue(env.SCIENCESWARM_DESKTOP_FORCE_SETUP);
 }
 
 /**
@@ -32,7 +101,12 @@ export function isDesktopFirstLaunchComplete(app) {
 export function resolveDesktopStartPath(env = process.env, options = {}) {
   const configuredPath = env.SCIENCESWARM_DESKTOP_START_PATH?.trim();
   if (!configuredPath) {
-    return options.firstLaunchComplete ? "/" : "/setup";
+    // Always enter through /setup in the packaged app. The setup page is the
+    // only route that can safely decide whether to auto-bootstrap or redirect
+    // to the ready chat workspace, and it avoids stale first-launch markers
+    // dropping users onto the marketing/404 surface.
+    void options;
+    return "/setup";
   }
 
   return configuredPath.startsWith("/") ? configuredPath : `/${configuredPath}`;
@@ -90,7 +164,7 @@ export function resolveDesktopWindowOptions() {
     webPreferences: {
       contextIsolation: true,
       sandbox: true,
-      preload: path.join(__dirname, "preload.mjs"),
+      preload: path.join(__dirname, "preload.cjs"),
     },
   };
 }
@@ -116,6 +190,7 @@ export function resolveDesktopDiagnostics(app, env = process.env, options = {}) 
     platform: process.platform,
     startUrl: resolveDesktopStartUrl(env, options),
     userDataPath: app.getPath("userData"),
+    configRoot: env.SCIENCESWARM_CONFIG_ROOT?.trim() || resolveDesktopConfigRoot(app),
     logsPath: app.getPath("logs"),
   };
 }
@@ -210,6 +285,19 @@ export function logDesktopWindowLoadFailure(context, error) {
   );
 }
 
+export function isDesktopMainEntrypoint({
+  argv = process.argv,
+  modulePath = fileURLToPath(import.meta.url),
+  versions = process.versions,
+  processType = process.type,
+} = {}) {
+  if (versions?.electron && processType === "browser") {
+    return true;
+  }
+
+  return Boolean(argv[1] && path.resolve(argv[1]) === path.resolve(modulePath));
+}
+
 export async function launchDesktopShell(options = {}) {
   const [{ app, BrowserWindow, ipcMain }, { startStandaloneServer }] = await Promise.all([
     import("electron"),
@@ -217,12 +305,14 @@ export async function launchDesktopShell(options = {}) {
   ]);
 
   await app.whenReady();
+  const desktopEnv = resolveDesktopRuntimeEnv(app, options.env, options.projectRoot);
+  mkdirSync(desktopEnv.SCIENCESWARM_CONFIG_ROOT, { recursive: true });
   const firstLaunchComplete = isDesktopFirstLaunchComplete(app);
-  const startUrl = resolveDesktopStartUrl(options.env, { firstLaunchComplete });
-  if (shouldStartStandaloneServer(options.env)) {
+  const startUrl = resolveDesktopStartUrl(desktopEnv, { firstLaunchComplete });
+  if (shouldStartStandaloneServer(desktopEnv)) {
     await startStandaloneServer({
       cwd: options.projectRoot,
-      env: options.env,
+      env: desktopEnv,
     });
   }
   if (shouldWaitForDesktopServer(startUrl)) {
@@ -237,25 +327,21 @@ export async function launchDesktopShell(options = {}) {
     const diagnosticsOptions = {
       firstLaunchComplete: isDesktopFirstLaunchComplete(app),
     };
-    if (!isTrustedDesktopIpcSender(event, options.env, diagnosticsOptions)) {
+    if (!isTrustedDesktopIpcSender(event, desktopEnv, diagnosticsOptions)) {
       throw new Error("Blocked desktop diagnostics request from an untrusted renderer.");
     }
 
-    return resolveDesktopDiagnostics(app, options.env, diagnosticsOptions);
+    return resolveDesktopDiagnostics(app, desktopEnv, diagnosticsOptions);
   });
 
   const window = new BrowserWindow(resolveDesktopWindowOptions());
 
   await window.loadURL(startUrl);
-  if (!firstLaunchComplete) {
-    markDesktopFirstLaunchComplete(app);
-  }
-
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       const nextWindow = new BrowserWindow(resolveDesktopWindowOptions());
       void nextWindow.loadURL(
-        resolveDesktopStartUrl(options.env, {
+        resolveDesktopStartUrl(desktopEnv, {
           firstLaunchComplete: isDesktopFirstLaunchComplete(app),
         }),
       ).catch((error) => {
@@ -271,7 +357,7 @@ export async function launchDesktopShell(options = {}) {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDesktopMainEntrypoint()) {
   launchDesktopShell({
     projectRoot,
     env: process.env,

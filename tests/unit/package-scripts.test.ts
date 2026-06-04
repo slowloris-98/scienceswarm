@@ -2,10 +2,14 @@ import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_PORTS } from "../../src/lib/config/ports";
+import { OLLAMA_RECOMMENDED_MODEL_ALIASES } from "../../src/lib/ollama-constants";
 
 const pkg = JSON.parse(fs.readFileSync("package.json", "utf-8")) as {
   dependencies?: {
     "@electric-sql/pglite"?: string;
+  };
+  devDependencies?: {
+    electron?: string;
   };
   overrides?: {
     gbrain?: {
@@ -13,9 +17,49 @@ const pkg = JSON.parse(fs.readFileSync("package.json", "utf-8")) as {
     };
   };
   scripts: Record<string, string>;
+  build?: {
+    asar?: boolean;
+    directories?: {
+      app?: string;
+    };
+    electronVersion?: string;
+    files?: string[];
+    linux?: {
+      artifactName?: string;
+    };
+    mac?: {
+      artifactName?: string;
+    };
+    npmRebuild?: boolean;
+    asarUnpack?: string[];
+    extraResources?: Array<{
+      filter?: string[];
+      from?: string;
+      to?: string;
+    }>;
+    win?: {
+      artifactName?: string;
+    };
+  };
 };
+const desktopInstallersWorkflow = fs.readFileSync(
+  ".github/workflows/desktop-installers.yml",
+  "utf-8",
+);
 const startScript = fs.readFileSync("start.sh", "utf-8");
 const installScript = fs.readFileSync("install.sh", "utf-8");
+const runtimePrereqsScript = fs.readFileSync(
+  "scripts/install-runtime-prereqs.sh",
+  "utf-8",
+);
+const desktopRuntimePrereqsScript = fs.readFileSync(
+  "scripts/install-desktop-runtime-prereqs.sh",
+  "utf-8",
+);
+const desktopInstallerDocs = fs.readFileSync(
+  "docs/desktop-installers.md",
+  "utf-8",
+);
 
 describe("package.json scripts", () => {
   // Regression: `next dev` alone falls back to Next.js's built-in default
@@ -61,5 +105,176 @@ describe("package.json scripts", () => {
     expect(installScript).toContain(
       "Manual setup URL: ${FRONTEND_SCHEME}://127.0.0.1:${FRONTEND_PORT}/setup",
     );
+  });
+
+  it("excludes downloaded local model blobs from desktop installer artifacts", () => {
+    expect(pkg.build?.files).toEqual(
+      expect.arrayContaining([
+        "**/*",
+        "!desktop/ollama-models/**",
+        "!desktop/**/*.gguf",
+        "!desktop/**/blobs/**",
+        "!desktop/**/manifests/**",
+      ]),
+    );
+  });
+
+  it("keeps desktop runtime setup as an on-demand model download", () => {
+    expect(pkg.scripts["desktop:install-runtime"]).toBe(
+      "bash scripts/install-desktop-runtime-prereqs.sh",
+    );
+    expect(pkg.scripts["desktop:prepare-offline-runtime"]).toBe(
+      "node scripts/prepare-desktop-offline-runtime.mjs",
+    );
+    expect(desktopRuntimePrereqsScript).toContain("offline_runtime_model");
+    expect(desktopRuntimePrereqsScript).toContain("tr '\\n' ' '");
+    expect(desktopRuntimePrereqsScript).toContain(
+      'SCIENCESWARM_DEFAULT_OLLAMA_MODEL="${SCIENCESWARM_DEFAULT_OLLAMA_MODEL:-${offline_runtime_model:-gemma4:e4b}}"',
+    );
+    expect(desktopRuntimePrereqsScript).toContain("install-runtime-prereqs.sh");
+    expect(desktopRuntimePrereqsScript).toContain("SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR");
+    expect(desktopRuntimePrereqsScript).toContain("bundled offline runtime files");
+    expect(desktopRuntimePrereqsScript).toContain("SCIENCESWARM_SKIP_MODEL_PULL=1");
+    expect(desktopRuntimePrereqsScript).not.toContain(".gguf");
+  });
+
+  it("documents offline macOS DMGs as a separate opt-in artifact", () => {
+    expect(desktopInstallerDocs).toContain("desktop:pack:mac:offline");
+    expect(desktopInstallerDocs).toContain("desktop:pack:mac:offline:signed");
+    expect(desktopInstallerDocs).toContain("*-offline.dmg");
+    expect(desktopInstallerDocs).toContain("controlled-test artifacts");
+    expect(desktopInstallerDocs).toContain("SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME=1");
+    expect(desktopInstallerDocs).toContain("xcrun notarytool submit");
+    expect(desktopInstallerDocs).toContain("grep -v -- '-offline\\\\.dmg$'");
+    expect(desktopInstallerDocs).toContain("regenerates the DMG blockmap");
+    expect(desktopInstallerDocs).toContain("Unsupported architecture: $(uname -m)");
+    expect(desktopInstallerDocs).toContain("app-builder binary not found or not executable");
+    expect(desktopInstallerDocs).toContain(
+      "lightweight DMG plus first-run runtime downloads.",
+    );
+    expect(desktopInstallerDocs).toContain(
+      "SCIENCESWARM_DESKTOP_OFFLINE_SKIP_OPENHANDS_IMAGE=1",
+    );
+    expect(desktopInstallerDocs).toContain(
+      "The workflow builds the default lightweight installers",
+    );
+  });
+
+  it("keeps desktop installer workflow scripts aligned with package.json", () => {
+    expect(pkg.scripts["prepare:desktop-package"]).toBe(
+      "node scripts/prepare-desktop-package.mjs",
+    );
+    expect(pkg.scripts["desktop:check-signing-env"]).toBe(
+      "node scripts/check-desktop-signing-env.mjs",
+    );
+    expect(pkg.scripts["desktop:checksums"]).toBe(
+      "node scripts/write-artifact-checksums.mjs",
+    );
+    expect(pkg.scripts["desktop:verify-artifacts"]).toBe(
+      "node scripts/verify-desktop-artifacts.mjs",
+    );
+    expect(pkg.scripts["desktop:pack"]).toContain("prepare:desktop-package");
+    expect(pkg.scripts["desktop:pack"]).toContain("--projectDir .desktop-package/app");
+    expect(pkg.scripts["desktop:pack:mac"]).toContain("--mac dmg");
+    expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("desktop:prepare-offline-runtime");
+    expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR=offline");
+    expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("CSC_IDENTITY_AUTO_DISCOVERY=false");
+    expect(pkg.scripts["desktop:pack:mac:offline"]).toContain("--mac dmg");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).toContain("desktop:prepare-offline-runtime");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).toContain("desktop:check-signing-env");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).toContain("SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME=1");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).not.toContain("CSC_IDENTITY_AUTO_DISCOVERY=false");
+    expect(pkg.scripts["desktop:pack:mac:offline:signed"]).toContain("--mac dmg");
+    expect(pkg.scripts["desktop:pack:win"]).toContain("--win nsis");
+    expect(pkg.scripts["desktop:pack:linux"]).toContain("--linux AppImage");
+    expect(pkg.build?.directories?.app).toBe(".desktop-package/app");
+    expect(pkg.build?.electronVersion).toBe(
+      pkg.devDependencies?.electron?.replace(/^[^\d]*/, ""),
+    );
+    expect(pkg.build?.npmRebuild).toBe(false);
+    expect(pkg.build?.asar).toBe(true);
+    expect(pkg.build?.asarUnpack).toContain(".next/standalone/**");
+    expect(pkg.build?.asarUnpack).not.toContain("desktop/offline-runtime/**");
+    expect(pkg.build?.extraResources).toContainEqual({
+      from: ".next/standalone/node_modules",
+      to: "app.asar.unpacked/.next/standalone/node_modules",
+      filter: ["**/*"],
+    });
+    expect(pkg.build?.mac?.artifactName).toBe(
+      "${productName}-${version}-mac-${arch}.${ext}",
+    );
+    expect(pkg.build?.win?.artifactName).toBe(
+      "${productName}-${version}-windows-${arch}.${ext}",
+    );
+    expect(pkg.build?.linux?.artifactName).toBe(
+      "${productName}-${version}-linux-${arch}.${ext}",
+    );
+
+    for (const scriptName of [
+      "desktop:pack:mac",
+      "desktop:pack:win",
+      "desktop:pack:linux",
+    ]) {
+      expect(desktopInstallersWorkflow).toContain(`package-script: ${scriptName}`);
+    }
+
+    expect(desktopInstallersWorkflow).toContain("npm run build:standalone");
+    expect(desktopInstallersWorkflow).toContain("npm run desktop:check-signing-env");
+    expect(desktopInstallersWorkflow).toContain("SCIENCESWARM_REQUIRE_DESKTOP_SIGNING");
+    expect(desktopInstallersWorkflow).toContain("Notarize macOS DMG");
+    expect(desktopInstallersWorkflow).toContain("xcrun stapler staple");
+    expect(desktopInstallersWorkflow).toContain("app-builder binary not found or not executable");
+    expect(desktopInstallersWorkflow).toContain("blockmap --input");
+    expect(desktopInstallersWorkflow).toContain("npm run desktop:checksums");
+    expect(desktopInstallersWorkflow).toContain("npm run desktop:verify-artifacts");
+    expect(desktopInstallersWorkflow).toContain("CSC_IDENTITY_AUTO_DISCOVERY");
+    expect(desktopInstallersWorkflow).toContain("dist/SHA256SUMS.txt");
+    expect(desktopInstallersWorkflow).toContain("dist/*.dmg");
+    expect(desktopInstallersWorkflow).toContain("dist/*.exe");
+    expect(desktopInstallersWorkflow).toContain("dist/*.AppImage");
+  });
+
+  it("checks env-configured Ollama model names without regex interpolation", () => {
+    expect(runtimePrereqsScript).toContain('MODEL="${MODEL#ollama/}"');
+    expect(runtimePrereqsScript).toContain('awk -v target="$MODEL"');
+    expect(runtimePrereqsScript).not.toContain('grep -Eq "^${MODEL}');
+  });
+
+  it("lets managed desktop installs skip the local model pull", () => {
+    expect(desktopRuntimePrereqsScript).toContain("SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS=1");
+    expect(runtimePrereqsScript).toContain("SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS");
+    expect(runtimePrereqsScript).toContain("skip_runtime_downloads");
+    expect(runtimePrereqsScript).toContain("SCIENCESWARM_SKIP_MODEL_PULL");
+    expect(runtimePrereqsScript).toContain(
+      "Skipping $MODEL download because SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS or SCIENCESWARM_SKIP_MODEL_PULL is set.",
+    );
+    expect(runtimePrereqsScript).toContain('"$ollama_bin" pull "$MODEL"');
+  });
+
+  it("lets managed desktop installs skip the OpenHands image pull", () => {
+    expect(desktopRuntimePrereqsScript).toContain("SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS=1");
+    expect(runtimePrereqsScript).toContain("SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS");
+    expect(runtimePrereqsScript).toContain("skip_runtime_downloads");
+    expect(desktopRuntimePrereqsScript).toContain("SCIENCESWARM_SKIP_OPENHANDS_PULL=1");
+    expect(runtimePrereqsScript).toContain("SCIENCESWARM_SKIP_OPENHANDS_PULL");
+    expect(runtimePrereqsScript).toContain(
+      "Skipping OpenHands image download because SCIENCESWARM_SKIP_RUNTIME_DOWNLOADS or SCIENCESWARM_SKIP_OPENHANDS_PULL is set.",
+    );
+    expect(runtimePrereqsScript).toContain("Loading bundled OpenHands image");
+    expect(runtimePrereqsScript.indexOf("Loading bundled OpenHands image")).toBeLessThan(
+      runtimePrereqsScript.indexOf("Skipping OpenHands image download"),
+    );
+    expect(runtimePrereqsScript).toContain('"$docker_bin" pull "$OPENHANDS_IMAGE"');
+  });
+
+  it("keeps shell Gemma alias matching aligned with TypeScript constants", () => {
+    const aliasBlock = runtimePrereqsScript.match(
+      /Keep the Gemma 4 alias rows in sync[\s\S]*?END \{ exit found \? 0 : 1 \}/,
+    )?.[0] ?? "";
+
+    expect(aliasBlock).not.toBe("");
+    for (const alias of OLLAMA_RECOMMENDED_MODEL_ALIASES) {
+      expect(aliasBlock).toContain(`"${alias}"`);
+    }
   });
 });

@@ -1,0 +1,247 @@
+name: Desktop Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: desktop-installers-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS DMG
+            os: macos-latest
+            package-script: desktop:pack:mac
+            artifact-platform: macos
+            artifact-name: scienceswarm-macos-dmg
+            artifact-path: |
+              dist/*.dmg
+              dist/*.dmg.blockmap
+              dist/SHA256SUMS.txt
+          - name: Windows NSIS
+            os: windows-latest
+            package-script: desktop:pack:win
+            artifact-platform: windows
+            artifact-name: scienceswarm-windows-nsis
+            artifact-path: |
+              dist/*.exe
+              dist/*.exe.blockmap
+              dist/SHA256SUMS.txt
+          - name: Linux AppImage
+            os: ubuntu-latest
+            package-script: desktop:pack:linux
+            artifact-platform: linux
+            artifact-name: scienceswarm-linux-appimage
+            artifact-path: |
+              dist/*.AppImage
+              dist/*.AppImage.zsync
+              dist/SHA256SUMS.txt
+
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      SCIENCESWARM_DESKTOP_ARTIFACT_PLATFORM: ${{ matrix.artifact-platform }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Linux packaging prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libarchive-tools
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build standalone app bundle
+        run: npm run build:standalone
+
+      - name: Check desktop signing environment
+        run: npm run desktop:check-signing-env
+        env:
+          SCIENCESWARM_DESKTOP_SIGNING_TARGET: ${{ matrix.os }}
+          SCIENCESWARM_REQUIRE_DESKTOP_SIGNING: ${{ vars.SCIENCESWARM_REQUIRE_DESKTOP_SIGNING || '0' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_NAME: ${{ secrets.CSC_NAME }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_NAME: ${{ secrets.MAC_CSC_NAME }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+
+      - name: Build desktop installer
+        run: npm run ${{ matrix.package-script }}
+        env:
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_NAME: ${{ secrets.CSC_NAME }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_NAME: ${{ secrets.MAC_CSC_NAME }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+
+      - name: Notarize macOS DMG
+        if: matrix.artifact-platform == 'macos'
+        env:
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_NAME: ${{ secrets.CSC_NAME }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_NAME: ${{ secrets.MAC_CSC_NAME }}
+        run: |
+          set -euo pipefail
+
+          has_apple_credentials=0
+          if [ -n "${APPLE_ID:-}" ] \
+            && [ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ] \
+            && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            has_apple_credentials=1
+          fi
+
+          has_signing_identity=0
+          if { [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; } \
+            || { [ -n "${MAC_CSC_LINK:-}" ] && [ -n "${MAC_CSC_KEY_PASSWORD:-}" ]; } \
+            || [ -n "${CSC_NAME:-}" ] \
+            || [ -n "${MAC_CSC_NAME:-}" ]; then
+            has_signing_identity=1
+          fi
+
+          if [ "$has_apple_credentials" != "1" ] || [ "$has_signing_identity" != "1" ]; then
+            echo "Skipping macOS notarization because Apple notarization credentials or signing identity are not configured."
+            exit 0
+          fi
+
+          shopt -s nullglob
+          dmg_paths=(dist/*.dmg)
+          if [ "${#dmg_paths[@]}" -ne 1 ]; then
+            echo "Expected exactly one macOS DMG to notarize, found ${#dmg_paths[@]}." >&2
+            printf '%s\n' "${dmg_paths[@]}" >&2
+            exit 1
+          fi
+
+          dmg_path="${dmg_paths[0]}"
+          codesign --verify --verbose=2 "$dmg_path"
+          xcrun notarytool submit "$dmg_path" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --wait
+          xcrun stapler staple "$dmg_path"
+          xcrun stapler validate "$dmg_path"
+          spctl -a -t open --context context:primary-signature -vvv "$dmg_path"
+
+          case "$(uname -m)" in
+            arm64) app_builder="node_modules/app-builder-bin/mac/app-builder_arm64" ;;
+            x86_64) app_builder="node_modules/app-builder-bin/mac/app-builder_amd64" ;;
+            *)
+              echo "Unsupported macOS runner architecture for blockmap regeneration: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+
+          if [ ! -x "$app_builder" ]; then
+            echo "app-builder binary not found or not executable: $app_builder" >&2
+            exit 1
+          fi
+
+          "$app_builder" blockmap --input="$dmg_path" --output="$dmg_path.blockmap"
+
+      - name: Generate installer checksums
+        run: npm run desktop:checksums
+
+      - name: Verify installer artifacts
+        run: npm run desktop:verify-artifacts
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.artifact-name }}
+          path: ${{ matrix.artifact-path }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload installer asset to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS: ${{ vars.SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS || '0' }}
+        run: |
+          set -euo pipefail
+
+          tag="${GITHUB_REF_NAME}"
+          release_draft_state() {
+            gh release view "$tag" --json isDraft --jq '.isDraft'
+          }
+
+          if ! release_is_draft="$(release_draft_state 2>/dev/null)"; then
+            if gh release create "$tag" \
+              --verify-tag \
+              --draft \
+              --title "$tag" \
+              --notes "ScienceSwarm desktop installer artifacts."; then
+              release_is_draft="true"
+            elif release_is_draft="$(release_draft_state 2>/dev/null)" && [ "$release_is_draft" = "true" ]; then
+              echo "Draft release already exists for $tag; continuing after matrix create race."
+            else
+              echo "Failed to create or find a draft GitHub Release for $tag." >&2
+              exit 1
+            fi
+          fi
+
+          if [ "$release_is_draft" != "true" ] && [ "$SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS" != "1" ]; then
+            echo "Release $tag is already published; refusing to upload installer assets." >&2
+            echo "Set SCIENCESWARM_ALLOW_PUBLISHED_RELEASE_UPLOADS=1 to intentionally update a published release." >&2
+            exit 1
+          fi
+
+          checksum_asset="dist/SHA256SUMS-${SCIENCESWARM_DESKTOP_ARTIFACT_PLATFORM}.txt"
+          cp dist/SHA256SUMS.txt "$checksum_asset"
+
+          shopt -s nullglob
+          installer_assets=(
+            dist/*.dmg
+            dist/*.dmg.blockmap
+            dist/*.exe
+            dist/*.exe.blockmap
+            dist/*.AppImage
+            dist/*.AppImage.zsync
+          )
+
+          if [ "${#installer_assets[@]}" -eq 0 ]; then
+            echo "No desktop installer assets found in dist/." >&2
+            exit 1
+          fi
+
+          assets=("${installer_assets[@]}" "$checksum_asset")
+
+          gh release upload "$tag" "${assets[@]}" --clobber

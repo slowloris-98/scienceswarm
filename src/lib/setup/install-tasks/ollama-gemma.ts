@@ -1,9 +1,21 @@
 /**
  * ollama + gemma4 task. Installs Ollama via brew on macOS or via the
  * upstream install script on Linux, starts the daemon when needed, then
- * `ollama pull gemma4:latest`. If Ollama is already installed, skips
+ * downloads the configured Gemma model. If Ollama is already installed, skips
  * install and verifies/pulls the model.
  */
+
+import { OLLAMA_LOCAL_MODEL_OPTIONS } from "@/lib/ollama-constants";
+import {
+  ollamaModelMatches,
+  resolveConfiguredLocalModel,
+} from "@/lib/runtime/model-catalog";
+import {
+  installBundledMacApp,
+  installBundledOllamaModels,
+  offlineRuntimeOnly,
+  resolveOfflineRuntimeDir,
+} from "@/lib/setup/offline-runtime";
 
 import type { InstallTask } from "./types";
 import {
@@ -15,13 +27,6 @@ import {
   startDetached,
 } from "./runtime-helpers";
 
-// Always pull the newest Gemma 4 family model. `gemma4:latest`
-// follows whatever Ollama blesses as the current default tag for
-// Gemma 4 — typically the mid-size variant sitting around 9 GB.
-// Do NOT downgrade to `gemma3:4b` or an older family: Gemma 3 has
-// weaker tool-calling and the whole point of local-first ScienceSwarm
-// is running the newest open model we can fit.
-const MODEL = "gemma4:latest";
 const OLLAMA_START_TIMEOUT_MS = 90_000;
 const OLLAMA_POLL_INTERVAL_MS = 1_500;
 
@@ -100,7 +105,18 @@ async function listModels(
 }
 
 function modelMatches(installed: string, target: string): boolean {
-  return installed === target || installed.startsWith(`${target}:`);
+  return ollamaModelMatches(target, installed);
+}
+
+function modelDownloadSize(model: string): string | null {
+  return OLLAMA_LOCAL_MODEL_OPTIONS.find((option) =>
+    ollamaModelMatches(option.value, model)
+  )?.downloadSizeLabel ?? null;
+}
+
+function modelPullDetail(model: string): string {
+  const size = modelDownloadSize(model);
+  return `Downloading ${model}${size ? ` (~${size})` : ""} with Ollama…`;
 }
 
 async function waitForOllama(
@@ -148,10 +164,28 @@ async function startOllama(ollamaCli: string): Promise<void> {
 export const ollamaGemmaTask: InstallTask = {
   id: "ollama-gemma",
   async *run() {
+    const model = resolveConfiguredLocalModel();
     yield { status: "running", detail: "Checking for Ollama…" };
     let cli = await resolveOllamaCli();
     if (!cli) {
+      const bundledApp = installBundledMacApp("Ollama.app");
+      if (bundledApp.installed) {
+        yield { status: "running", detail: "Installed bundled Ollama app." };
+      }
+      if (bundledApp.installed || bundledApp.path) {
+        cli = await resolveOllamaCli();
+      }
+    }
+    if (!cli) {
       yield { status: "running", detail: "Installing Ollama…" };
+      if (offlineRuntimeOnly()) {
+        yield {
+          status: "failed",
+          error:
+            "Ollama is not installed and the offline runtime bundle did not provide a usable Ollama app.",
+        };
+        return;
+      }
       const result = await installOllama();
       if (!result.ok) {
         yield {
@@ -185,25 +219,60 @@ export const ollamaGemmaTask: InstallTask = {
       }
     }
 
-    if (local.models.some((name) => modelMatches(name, MODEL))) {
-      yield { status: "succeeded", detail: `${MODEL} ready.` };
+    if (local.models.some((name) => modelMatches(name, model))) {
+      yield { status: "succeeded", detail: `${model} ready.` };
       return;
+    }
+
+    if (resolveOfflineRuntimeDir()) {
+      const bundledModel = installBundledOllamaModels();
+      if (bundledModel.installed) {
+        yield {
+          status: "running",
+          detail: `Installed bundled ${model} model files for Ollama.`,
+        };
+        local = await listModels(cli);
+        if (local.models.some((name) => modelMatches(name, model))) {
+          yield { status: "succeeded", detail: `${model} ready.` };
+          return;
+        }
+      } else if (bundledModel.error) {
+        if (offlineRuntimeOnly()) {
+          yield {
+            status: "failed",
+            error: `Bundled Ollama model install failed: ${bundledModel.error}`,
+          };
+          return;
+        }
+        yield {
+          status: "running",
+          detail: `Bundled Ollama model install failed: ${bundledModel.error}`,
+        };
+      }
     }
 
     yield {
       status: "running",
-      detail: `Pulling ${MODEL} (~9GB)…`,
+      detail: modelPullDetail(model),
     };
-    const { ok, stderr, stdout } = await runCommand(cli, ["pull", MODEL], {
+    if (offlineRuntimeOnly()) {
+      yield {
+        status: "failed",
+        error:
+          `Bundled Ollama model files did not make ${model} available and offline-only setup forbids network pulls.`,
+      };
+      return;
+    }
+    const { ok, stderr, stdout } = await runCommand(cli, ["pull", model], {
       maxOutputChars: 20_000,
     });
     if (!ok) {
       yield {
         status: "failed",
-        error: `ollama pull ${MODEL} failed: ${cleanProcessOutput(stderr || stdout)}`,
+        error: `ollama pull ${model} failed: ${cleanProcessOutput(stderr || stdout)}`,
       };
       return;
     }
-    yield { status: "succeeded", detail: `${MODEL} ready.` };
+    yield { status: "succeeded", detail: `${model} ready.` };
   },
 };

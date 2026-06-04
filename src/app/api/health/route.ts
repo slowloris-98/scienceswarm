@@ -9,6 +9,8 @@ import { probeGbrainEngineHealth } from "@/lib/brain/engine-readiness";
 import {
   buildOpenHandsLocalEvidenceSnapshot,
   buildRuntimeCapabilityContract,
+  DEFAULT_LOCAL_CHAT_MODEL,
+  ollamaModelMatches,
   readOpenHandsLocalEvidence,
 } from "@/lib/runtime";
 import type { RuntimeCapabilityContract } from "@/lib/runtime";
@@ -181,7 +183,7 @@ async function probeLocal(): Promise<LocalProbe> {
   const runtimeEnv = getCurrentLlmRuntimeEnv(process.env);
   let ollama: ServiceStatus["ollama"] = "disconnected";
   let ollamaModels: string[] = [];
-  let configuredLocalModel = runtimeEnv.ollamaModel ?? "gemma4";
+  let configuredLocalModel = runtimeEnv.ollamaModel ?? DEFAULT_LOCAL_CHAT_MODEL;
   let localProviderConfigured = runtimeEnv.llmProvider === "local";
   try {
     const {
@@ -276,9 +278,7 @@ export async function GET(): Promise<Response> {
   const configuredLlmProvider = localProviderConfigured ? "local" : "openai";
 
   const configuredLocalModelAvailable = ollamaModels.some(
-    (availableModel) =>
-      availableModel === configuredLocalModel ||
-      availableModel.startsWith(`${configuredLocalModel}:`),
+    (availableModel) => ollamaModelMatches(configuredLocalModel, availableModel),
   );
   const localChatReady = ollama === "connected" && configuredLocalModelAvailable;
   const strictLocalChatReady = localProviderConfigured && localChatReady;

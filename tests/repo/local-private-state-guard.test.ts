@@ -35,4 +35,21 @@ describe("repo local-state guard", () => {
 
     expect(trackedLocalEnvFiles).toEqual([]);
   });
+
+  it("does not track local engineering plan documents", () => {
+    const trackedLocalPlans = listTrackedFiles().filter((file) =>
+      /(^|\/)(CHAT_TIMING_FIX_ENG_PLAN|.+_ENG_PLAN)\.md$/i.test(file),
+    );
+
+    expect(trackedLocalPlans).toEqual([]);
+  });
+
+  it("does not track root-level private planning or timing analysis documents", () => {
+    const trackedRootPlanningDocs = listTrackedFiles().filter((file) =>
+      !file.includes("/")
+      && /(^CHAT_TIMING_.+|.+_(ANALYSIS|ENG_PLAN|PLAN|TIMING))\.md$/i.test(file),
+    );
+
+    expect(trackedRootPlanningDocs).toEqual([]);
+  });
 });

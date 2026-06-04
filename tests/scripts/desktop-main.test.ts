@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -6,13 +6,19 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   isDesktopFirstLaunchComplete,
+  isDesktopMainEntrypoint,
   isTrustedDesktopIpcSender,
   logDesktopWindowLoadFailure,
+  resolveDesktopConfigRoot,
   resolveDesktopDiagnostics,
+  resolveDesktopOfflineRuntimeDir,
+  resolveDesktopOfflineRuntimeModel,
   resolveDesktopLaunchMarkerPath,
+  resolveDesktopRuntimeEnv,
   resolveDesktopStartPath,
   resolveDesktopStartUrl,
   resolveDesktopWindowOptions,
+  shouldForceDesktopSetup,
   resolveStandaloneEntry,
   shouldStartStandaloneServer,
   shouldWaitForDesktopServer,
@@ -30,8 +36,24 @@ describe("desktop main", () => {
     expect(resolveDesktopStartPath({})).toBe("/setup");
   });
 
-  it("defaults returning users to the main route", () => {
-    expect(resolveDesktopStartPath({}, { firstLaunchComplete: true })).toBe("/");
+  it("keeps returning users on setup so it can redirect when ready", () => {
+    expect(resolveDesktopStartPath({}, { firstLaunchComplete: true })).toBe("/setup");
+  });
+
+  it("keeps forced setup users on setup", () => {
+    const env = {
+      SCIENCESWARM_DESKTOP_FORCE_SETUP: "1",
+    };
+
+    expect(shouldForceDesktopSetup(env)).toBe(true);
+    expect(resolveDesktopStartPath(env, { firstLaunchComplete: true })).toBe("/setup");
+  });
+
+  it("keeps an explicit desktop start path ahead of forced setup", () => {
+    expect(resolveDesktopStartPath({
+      SCIENCESWARM_DESKTOP_FORCE_SETUP: "1",
+      SCIENCESWARM_DESKTOP_START_PATH: "runtime/compare",
+    }, { firstLaunchComplete: true })).toBe("/runtime/compare");
   });
 
   it("normalizes a custom desktop start path override", () => {
@@ -81,17 +103,149 @@ describe("desktop main", () => {
       shell: "electron",
       startUrl: "http://127.0.0.1:3001/setup",
       userDataPath: "/tmp/user-data",
+      configRoot: "/tmp/user-data",
       logsPath: "/tmp/logs",
     });
   });
 
-  it("reports the returning-user start url in desktop diagnostics", () => {
+  it("uses Electron userData as the writable desktop config root", () => {
+    const app = {
+      getPath(name: string) {
+        return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
+      },
+    };
+
+    expect(resolveDesktopConfigRoot(app)).toBe("/tmp/user-data");
+    expect(resolveDesktopRuntimeEnv(app, {})).toMatchObject({
+      SCIENCESWARM_CONFIG_ROOT: "/tmp/user-data",
+    });
+  });
+
+  it("preserves an explicit desktop config root override", () => {
+    const app = {
+      getPath(name: string) {
+        return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
+      },
+    };
+
+    expect(resolveDesktopRuntimeEnv(app, {
+      SCIENCESWARM_CONFIG_ROOT: "/tmp/custom-config",
+    })).toMatchObject({
+      SCIENCESWARM_CONFIG_ROOT: "/tmp/custom-config",
+    });
+  });
+
+  it("detects a bundled offline runtime next to an unpacked app asar", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "scienceswarm-app-"));
+    try {
+      const appAsarRoot = path.join(root, "Resources", "app.asar");
+      const offlineRuntimeDir = path.join(
+        root,
+        "Resources",
+        "app.asar.unpacked",
+        "desktop",
+        "offline-runtime",
+      );
+      mkdirSync(offlineRuntimeDir, { recursive: true });
+      writeFileSync(path.join(offlineRuntimeDir, "manifest.json"), JSON.stringify({
+        model: "gemma4:e2b",
+      }));
+      const app = {
+        getPath(name: string) {
+          return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
+        },
+      };
+
+      expect(resolveDesktopOfflineRuntimeDir(appAsarRoot, {} as NodeJS.ProcessEnv)).toBe(offlineRuntimeDir);
+      expect(resolveDesktopRuntimeEnv(app, {} as NodeJS.ProcessEnv, appAsarRoot)).toMatchObject({
+        SCIENCESWARM_DESKTOP_OFFLINE_ONLY: "1",
+        SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: offlineRuntimeDir,
+        SCIENCESWARM_DEFAULT_OLLAMA_MODEL: "gemma4:e2b",
+      });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("preserves an explicit model override ahead of the offline runtime manifest", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "scienceswarm-app-model-"));
+    try {
+      const appAsarRoot = path.join(root, "Resources", "app.asar");
+      const offlineRuntimeDir = path.join(
+        root,
+        "Resources",
+        "app.asar.unpacked",
+        "desktop",
+        "offline-runtime",
+      );
+      mkdirSync(offlineRuntimeDir, { recursive: true });
+      writeFileSync(path.join(offlineRuntimeDir, "manifest.json"), JSON.stringify({
+        model: "gemma4:e2b",
+      }));
+      const app = {
+        getPath(name: string) {
+          return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
+        },
+      };
+
+      expect(resolveDesktopRuntimeEnv(app, {
+        OLLAMA_MODEL: "gemma4:26b",
+      } as unknown as NodeJS.ProcessEnv, appAsarRoot)).toMatchObject({
+        OLLAMA_MODEL: "gemma4:26b",
+        SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: offlineRuntimeDir,
+      });
+      expect(resolveDesktopRuntimeEnv(app, {
+        OLLAMA_MODEL: "gemma4:26b",
+      } as unknown as NodeJS.ProcessEnv, appAsarRoot)).not.toHaveProperty(
+        "SCIENCESWARM_DEFAULT_OLLAMA_MODEL",
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("reads the packaged offline runtime model from its manifest", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "scienceswarm-runtime-model-"));
+    try {
+      writeFileSync(path.join(root, "manifest.json"), JSON.stringify({
+        model: " gemma4:e2b ",
+      }));
+
+      expect(resolveDesktopOfflineRuntimeModel(root)).toBe("gemma4:e2b");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("ignores an explicit offline runtime path when its manifest is missing", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "scienceswarm-offline-missing-"));
+    try {
+      const app = {
+        getPath(name: string) {
+          return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
+        },
+      };
+
+      expect(resolveDesktopOfflineRuntimeDir("/tmp/app.asar", {
+        SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: root,
+      } as unknown as NodeJS.ProcessEnv)).toBeNull();
+      expect(resolveDesktopRuntimeEnv(app, {
+        SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR: root,
+      } as unknown as NodeJS.ProcessEnv, "/tmp/app.asar")).not.toHaveProperty(
+        "SCIENCESWARM_DESKTOP_OFFLINE_ONLY",
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("reports setup as the returning-user start url in desktop diagnostics", () => {
     expect(resolveDesktopDiagnostics({
       getPath(name: string) {
         return name === "userData" ? "/tmp/user-data" : "/tmp/logs";
       },
     }, {}, { firstLaunchComplete: true })).toMatchObject({
-      startUrl: "http://127.0.0.1:3001/",
+      startUrl: "http://127.0.0.1:3001/setup",
     });
   });
 
@@ -207,6 +361,33 @@ describe("desktop main", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it("treats packaged Electron browser processes as the desktop entrypoint", () => {
+    expect(isDesktopMainEntrypoint({
+      argv: ["/Applications/ScienceSwarm.app/Contents/MacOS/ScienceSwarm"],
+      modulePath: "/Applications/ScienceSwarm.app/Contents/Resources/app.asar/desktop/main.mjs",
+      versions: { electron: "41.3.0" } as NodeJS.ProcessVersions,
+      processType: "browser",
+    })).toBe(true);
+  });
+
+  it("keeps direct node execution as a desktop entrypoint", () => {
+    expect(isDesktopMainEntrypoint({
+      argv: ["node", "/repo/desktop/main.mjs"],
+      modulePath: "/repo/desktop/main.mjs",
+      versions: {} as NodeJS.ProcessVersions,
+      processType: undefined,
+    })).toBe(true);
+  });
+
+  it("does not auto-launch when imported by non-Electron tests", () => {
+    expect(isDesktopMainEntrypoint({
+      argv: ["node", "/repo/tests/desktop-main.test.ts"],
+      modulePath: "/repo/desktop/main.mjs",
+      versions: {} as NodeJS.ProcessVersions,
+      processType: undefined,
+    })).toBe(false);
   });
 
   it("resolves the desktop first-launch marker path under userData", () => {

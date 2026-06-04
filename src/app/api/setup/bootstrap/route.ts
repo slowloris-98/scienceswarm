@@ -19,12 +19,8 @@ import {
   isBrainPresetId,
   normalizeBrainPreset,
 } from "@/brain/presets/types";
-
-function isValidHandle(value: unknown): value is string {
-  return (
-    typeof value === "string" && /^[a-zA-Z0-9_.-]{1,64}$/.test(value.trim())
-  );
-}
+import { resolveSetupConfigRoot } from "@/lib/setup/config-root";
+import { isValidUserHandle } from "@/lib/setup/user-handle";
 
 /**
  * Loose RFC-5322 style check: one @, at least one `.` in the domain.
@@ -48,7 +44,9 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
-  if (!isValidHandle(body.handle)) {
+  const rawHandle =
+    typeof body.handle === "string" ? body.handle.trim() : "";
+  if (!isValidUserHandle(rawHandle)) {
     return Response.json(
       {
         error:
@@ -107,13 +105,13 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
   const input: BootstrapInput = {
-    handle: body.handle.trim(),
+    handle: rawHandle,
     email: rawEmail || undefined,
     phone: rawPhone || undefined,
     brainPreset: normalizeBrainPreset(rawBrainPreset),
     telegramMode: rawExistingToken ? "reuse" : rawPhone ? "fresh" : undefined,
     existingBot: rawExistingToken ? { token: rawExistingToken } : undefined,
-    repoRoot: process.cwd(),
+    repoRoot: resolveSetupConfigRoot(),
   };
 
   const encoder = new TextEncoder();

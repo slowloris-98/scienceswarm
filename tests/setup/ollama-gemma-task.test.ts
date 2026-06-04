@@ -1,4 +1,7 @@
 import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TaskYield } from "@/lib/setup/install-tasks/types";
@@ -71,6 +74,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setPlatform(originalPlatform);
+  vi.unstubAllEnvs();
 });
 
 describe("ollamaGemmaTask", () => {
@@ -114,12 +118,12 @@ describe("ollamaGemmaTask", () => {
     );
     expect(spawnMock).toHaveBeenCalledWith(
       "/opt/homebrew/bin/ollama",
-      ["pull", "gemma4:latest"],
+      ["pull", "gemma4:e4b"],
       expect.anything(),
     );
   });
 
-  it("does not pull again when gemma4:latest is already installed", async () => {
+  it("does not pull again when gemma4:e4b is already installed", async () => {
     spawnMock.mockImplementation((command: string, args: string[] = []) => {
       if (command === "which" && args[0] === "ollama") {
         return fakeProcess({ stdout: "/opt/homebrew/bin/ollama\n" });
@@ -129,7 +133,7 @@ describe("ollamaGemmaTask", () => {
       }
       if (command === "/opt/homebrew/bin/ollama" && args[0] === "list") {
         return fakeProcess({
-          stdout: "NAME ID SIZE MODIFIED\ngemma4:latest abc123 9GB now\n",
+          stdout: "NAME ID SIZE MODIFIED\ngemma4:e4b abc123 9.6GB now\n",
         });
       }
       return fakeProcess({ code: 1 });
@@ -139,13 +143,60 @@ describe("ollamaGemmaTask", () => {
 
     expect(events.at(-1)).toMatchObject({
       status: "succeeded",
-      detail: "gemma4:latest ready.",
+      detail: "gemma4:e4b ready.",
     });
     expect(spawnMock).not.toHaveBeenCalledWith(
       "/opt/homebrew/bin/ollama",
-      ["pull", "gemma4:latest"],
+      ["pull", "gemma4:e4b"],
       expect.anything(),
     );
+  });
+
+  it("installs bundled offline Ollama model files before pulling", async () => {
+    const root = path.join(tmpdir(), `scienceswarm-ollama-offline-${Date.now()}`);
+    const offlineRoot = path.join(root, "offline-runtime");
+    const destinationModels = path.join(root, "installed-models");
+    try {
+      mkdirSync(path.join(offlineRoot, "ollama-models", "blobs"), { recursive: true });
+      writeFileSync(path.join(offlineRoot, "manifest.json"), "{}");
+      writeFileSync(path.join(offlineRoot, "ollama-models", "blobs", "sha256-model"), "model");
+      vi.stubEnv("SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR", offlineRoot);
+      vi.stubEnv("SCIENCESWARM_DESKTOP_OFFLINE_ONLY", "1");
+      vi.stubEnv("OLLAMA_MODELS", destinationModels);
+
+      let listCalls = 0;
+      spawnMock.mockImplementation((command: string, args: string[] = []) => {
+        if (command === "which" && args[0] === "ollama") {
+          return fakeProcess({ stdout: "/opt/homebrew/bin/ollama\n" });
+        }
+        if (command === "/opt/homebrew/bin/ollama" && args[0] === "--version") {
+          return fakeProcess({ stdout: "ollama version is 0.11.6\n" });
+        }
+        if (command === "/opt/homebrew/bin/ollama" && args[0] === "list") {
+          listCalls += 1;
+          return listCalls === 1
+            ? fakeProcess({ stdout: "NAME ID SIZE MODIFIED\n" })
+            : fakeProcess({ stdout: "NAME ID SIZE MODIFIED\ngemma4:e4b abc123 9.6GB now\n" });
+        }
+        return fakeProcess({ code: 1 });
+      });
+
+      const events = await runTask();
+
+      expect(events).toContainEqual({
+        status: "running",
+        detail: "Installed bundled gemma4:e4b model files for Ollama.",
+      });
+      expect(events.at(-1)).toMatchObject({ status: "succeeded" });
+      expect(existsSync(path.join(destinationModels, "blobs", "sha256-model"))).toBe(true);
+      expect(spawnMock).not.toHaveBeenCalledWith(
+        "/opt/homebrew/bin/ollama",
+        ["pull", "gemma4:e4b"],
+        expect.anything(),
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
   });
 
   it("strips progress escape codes from pull failures", async () => {
@@ -175,5 +226,67 @@ describe("ollamaGemmaTask", () => {
     expect(failed?.error).toContain("pulling manifest: file does not exist");
     expect(failed?.error).not.toContain("\u001b");
     expect(failed?.error).not.toContain("\r");
+  });
+
+  it("downloads the configured low-memory Gemma 4 model when requested", async () => {
+    vi.stubEnv("SCIENCESWARM_DEFAULT_OLLAMA_MODEL", "gemma4:e2b");
+    spawnMock.mockImplementation((command: string, args: string[] = []) => {
+      if (command === "which" && args[0] === "ollama") {
+        return fakeProcess({ stdout: "/opt/homebrew/bin/ollama\n" });
+      }
+      if (command === "/opt/homebrew/bin/ollama" && args[0] === "--version") {
+        return fakeProcess({ stdout: "ollama version is 0.11.6\n" });
+      }
+      if (command === "/opt/homebrew/bin/ollama" && args[0] === "list") {
+        return fakeProcess({ stdout: "NAME ID SIZE MODIFIED\n" });
+      }
+      if (command === "/opt/homebrew/bin/ollama" && args[0] === "pull") {
+        return fakeProcess({ stdout: "success\n" });
+      }
+      return fakeProcess({ code: 1 });
+    });
+
+    const events = await runTask();
+
+    expect(events).toContainEqual({
+      status: "running",
+      detail: "Downloading gemma4:e2b (~7.2GB) with Ollama…",
+    });
+    expect(spawnMock).toHaveBeenCalledWith(
+      "/opt/homebrew/bin/ollama",
+      ["pull", "gemma4:e2b"],
+      expect.anything(),
+    );
+  });
+
+  it("uses catalog size guidance for the selected high-memory Gemma 4 model", async () => {
+    vi.stubEnv("OLLAMA_MODEL", "gemma4:26b");
+    spawnMock.mockImplementation((command: string, args: string[] = []) => {
+      if (command === "which" && args[0] === "ollama") {
+        return fakeProcess({ stdout: "/opt/homebrew/bin/ollama\n" });
+      }
+      if (command === "/opt/homebrew/bin/ollama" && args[0] === "--version") {
+        return fakeProcess({ stdout: "ollama version is 0.11.6\n" });
+      }
+      if (command === "/opt/homebrew/bin/ollama" && args[0] === "list") {
+        return fakeProcess({ stdout: "NAME ID SIZE MODIFIED\n" });
+      }
+      if (command === "/opt/homebrew/bin/ollama" && args[0] === "pull") {
+        return fakeProcess({ stdout: "success\n" });
+      }
+      return fakeProcess({ code: 1 });
+    });
+
+    const events = await runTask();
+
+    expect(events).toContainEqual({
+      status: "running",
+      detail: "Downloading gemma4:26b (~18GB) with Ollama…",
+    });
+    expect(spawnMock).toHaveBeenCalledWith(
+      "/opt/homebrew/bin/ollama",
+      ["pull", "gemma4:26b"],
+      expect.anything(),
+    );
   });
 });

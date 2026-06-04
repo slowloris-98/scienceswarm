@@ -5,6 +5,7 @@
   "main": "desktop/main.mjs",
   "description": "ScienceSwarm — local-first research workspace. OpenClaw (manager agent) + OpenHands (execution agent) + gbrain (knowledge layer).",
   "license": "MIT",
+  "author": "ScienceSwarm contributors",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gikl-ai/scienceswarm.git"
@@ -21,8 +22,20 @@
     "build": "next build",
     "build:standalone": "SCIENCESWARM_STANDALONE_BUILD=1 next build --webpack && node scripts/prepare-standalone-build.mjs",
     "desktop:dev": "electron desktop/main.mjs",
-    "desktop:dist": "electron-builder --dir",
-    "desktop:pack": "electron-builder",
+    "desktop:install-runtime": "bash scripts/install-desktop-runtime-prereqs.sh",
+    "desktop:prepare-offline-runtime": "node scripts/prepare-desktop-offline-runtime.mjs",
+    "prepare:desktop-package": "node scripts/prepare-desktop-package.mjs",
+    "desktop:verify-package": "node scripts/verify-desktop-package.mjs",
+    "desktop:check-signing-env": "node scripts/check-desktop-signing-env.mjs",
+    "desktop:checksums": "node scripts/write-artifact-checksums.mjs",
+    "desktop:verify-artifacts": "node scripts/verify-desktop-artifacts.mjs",
+    "desktop:dist": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --dir",
+    "desktop:pack": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app",
+    "desktop:pack:linux": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --linux AppImage --publish never",
+    "desktop:pack:mac": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --mac dmg --publish never",
+    "desktop:pack:mac:offline": "npm run desktop:prepare-offline-runtime && SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR=.desktop-package/offline-runtime-payload SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR=offline npm run prepare:desktop-package && npm run desktop:verify-package && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --projectDir .desktop-package/app --mac dmg --publish never",
+    "desktop:pack:mac:offline:signed": "npm run desktop:prepare-offline-runtime && SCIENCESWARM_REQUIRE_DESKTOP_SIGNING=1 SCIENCESWARM_DESKTOP_SIGNING_TARGET=macos npm run desktop:check-signing-env && SCIENCESWARM_DESKTOP_OFFLINE_RUNTIME_DIR=.desktop-package/offline-runtime-payload SCIENCESWARM_DESKTOP_PACKAGE_FLAVOR=offline SCIENCESWARM_DESKTOP_SIGN_OFFLINE_RUNTIME=1 npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --mac dmg --publish never",
+    "desktop:pack:win": "npm run prepare:desktop-package && npm run desktop:verify-package && electron-builder --projectDir .desktop-package/app --win nsis --publish never",
     "start": "./start.sh",
     "start:standalone": "node scripts/start-standalone.mjs",
     "lint": "eslint",
@@ -65,6 +78,7 @@
     "gbrain": "git+https://github.com/garrytan/gbrain.git#f718c595b3a382b2a9a6a1f6553448ad047b5e94",
     "googleapis": "^171.4.0",
     "gray-matter": "^4.0.3",
+    "htmlparser2": "^6.1.0",
     "json5": "^2.2.3",
     "katex": "^0.16.45",
     "lucide-react": "^1.11.0",
@@ -121,30 +135,54 @@
   "build": {
     "appId": "ai.scienceswarm.desktop",
     "productName": "ScienceSwarm",
+    "electronVersion": "41.3.0",
     "extraMetadata": {
       "main": "desktop/main.mjs"
     },
+    "asar": true,
+    "asarUnpack": [
+      ".next/standalone/**"
+    ],
+    "extraResources": [
+      {
+        "from": ".next/standalone/node_modules",
+        "to": "app.asar.unpacked/.next/standalone/node_modules",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "npmRebuild": false,
     "files": [
-      ".next/standalone/**/*",
-      "desktop/**/*",
-      "scripts/start-standalone.mjs",
+      "**/*",
+      "!desktop/ollama-models/**",
+      "!desktop/**/*.gguf",
+      "!desktop/**/blobs/**",
+      "!desktop/**/manifests/**",
       "package.json"
     ],
     "directories": {
+      "app": ".desktop-package/app",
       "buildResources": "desktop/build"
     },
     "mac": {
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
       "target": [
         "dmg"
       ],
       "category": "public.app-category.productivity"
     },
+    "dmg": {
+      "sign": true
+    },
     "win": {
+      "artifactName": "${productName}-${version}-windows-${arch}.${ext}",
       "target": [
         "nsis"
       ]
     },
     "linux": {
+      "artifactName": "${productName}-${version}-linux-${arch}.${ext}",
       "target": [
         "AppImage"
       ],

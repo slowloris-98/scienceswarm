@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { resolveSetupConfigRoot } from "@/lib/setup/config-root";
 import { parseEnvFile } from "@/lib/setup/env-writer";
 
 const MUTABLE_RUNTIME_KEYS = [
@@ -15,6 +16,7 @@ const MUTABLE_RUNTIME_KEYS = [
   "LLM_PROVIDER",
   "LLM_MODEL",
   "OLLAMA_MODEL",
+  "SCIENCESWARM_DEFAULT_OLLAMA_MODEL",
   "AGENT_BACKEND",
   "AGENT_URL",
   "AGENT_API_KEY",
@@ -32,6 +34,7 @@ export interface SavedLlmRuntimeEnv {
   llmProvider: "local" | "openai";
   llmModel: string | null;
   ollamaModel: string | null;
+  defaultOllamaModel: string | null;
   anthropicApiKey: string | null;
   openaiApiKey: string | null;
   googleAiApiKey: string | null;
@@ -110,6 +113,10 @@ export function resolveSavedLlmRuntimeEnv(
     llmProvider: strictLocalOnly || configuredProvider === "local" ? "local" : "openai",
     llmModel: coalesceTrimmed(savedValues.LLM_MODEL, processEnv.LLM_MODEL),
     ollamaModel: coalesceTrimmed(savedValues.OLLAMA_MODEL, processEnv.OLLAMA_MODEL),
+    defaultOllamaModel: coalesceTrimmed(
+      savedValues.SCIENCESWARM_DEFAULT_OLLAMA_MODEL,
+      processEnv.SCIENCESWARM_DEFAULT_OLLAMA_MODEL,
+    ),
     anthropicApiKey: coalesceTrimmed(
       savedValues.ANTHROPIC_API_KEY,
       processEnv.ANTHROPIC_API_KEY,
@@ -161,7 +168,7 @@ export function resolveExplicitLlmRuntimeConfig(
 
 export function readSavedLlmRuntimeEnv(
   processEnv: NodeJS.ProcessEnv = process.env,
-  cwd = process.cwd(),
+  cwd = resolveSetupConfigRoot(processEnv),
 ): SavedLlmRuntimeEnv {
   let envFileContents: string | null = null;
   try {
@@ -175,7 +182,7 @@ export function readSavedLlmRuntimeEnv(
 
 export function readExplicitLlmRuntimeConfig(
   processEnv: NodeJS.ProcessEnv = process.env,
-  cwd = process.cwd(),
+  cwd = resolveSetupConfigRoot(processEnv),
 ): ExplicitLlmRuntimeConfig {
   let envFileContents: string | null = null;
   try {
@@ -189,7 +196,7 @@ export function readExplicitLlmRuntimeConfig(
 
 export function getCurrentLlmRuntimeEnv(
   processEnv: NodeJS.ProcessEnv = process.env,
-  cwd = process.cwd(),
+  cwd = resolveSetupConfigRoot(processEnv),
 ): SavedLlmRuntimeEnv {
   return processEnv.NODE_ENV === "test"
     ? resolveSavedLlmRuntimeEnv(processEnv, null)
@@ -198,7 +205,7 @@ export function getCurrentLlmRuntimeEnv(
 
 export function getCurrentExplicitLlmRuntimeConfig(
   processEnv: NodeJS.ProcessEnv = process.env,
-  cwd = process.cwd(),
+  cwd = resolveSetupConfigRoot(processEnv),
 ): ExplicitLlmRuntimeConfig {
   return processEnv.NODE_ENV === "test"
     ? resolveExplicitLlmRuntimeConfig(processEnv, null)

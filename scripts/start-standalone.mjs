@@ -5,17 +5,28 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export function resolveStandaloneServerPath(cwd = process.cwd()) {
-  return path.join(cwd, ".next", "standalone", "server.js");
+  return path.join(resolveStandaloneServerRoot(cwd), ".next", "standalone", "server.js");
+}
+
+export function resolveStandaloneServerRoot(cwd = process.cwd()) {
+  return cwd.replace(/\.asar(?=$|[\\/])/, ".asar.unpacked");
 }
 
 /**
  * @param {Record<string, string | undefined>} env
  */
 export function resolveStandaloneServerEnv(env = process.env) {
+  const port = env.FRONTEND_PORT?.trim() || env.PORT?.trim() || "3001";
+  const host = env.FRONTEND_HOST?.trim() || env.HOSTNAME?.trim() || "127.0.0.1";
+
   return {
     ...env,
-    PORT: env.FRONTEND_PORT?.trim() || env.PORT?.trim() || "3001",
-    HOSTNAME: env.FRONTEND_HOST?.trim() || env.HOSTNAME?.trim() || "127.0.0.1",
+    PORT: port,
+    HOSTNAME: host,
+    FRONTEND_PORT: port,
+    FRONTEND_HOST: host,
+    FRONTEND_PUBLIC_HOST: env.FRONTEND_PUBLIC_HOST?.trim() || host,
+    SCIENCESWARM_DESKTOP: env.SCIENCESWARM_DESKTOP?.trim() || "1",
   };
 }
 

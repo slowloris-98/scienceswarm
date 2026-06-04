@@ -16,6 +16,11 @@ vi.mock("@/lib/openclaw/runner", () => ({
     stderr: "",
     code: 0,
   }),
+  spawnOpenClaw: vi.fn().mockReturnValue({
+    pid: 12345,
+    unref: vi.fn(),
+  }),
+  writeGatewayPid: vi.fn(),
   resolveOpenClawMode: vi.fn().mockReturnValue({
     kind: "state-dir",
     stateDir: "/tmp/fake-openclaw-state",
@@ -23,11 +28,20 @@ vi.mock("@/lib/openclaw/runner", () => ({
   }),
 }));
 
+vi.mock("@/lib/openclaw/gateway-auth", () => ({
+  ensureOpenClawGatewayAuthConfig: vi.fn(),
+}));
+
+vi.mock("@/lib/openclaw/reachability", () => ({
+  isOpenClawGatewayReachable: vi.fn().mockResolvedValue(true),
+}));
+
 import {
   runBootstrap,
   persistIdentity,
 } from "@/lib/setup/bootstrap-orchestrator";
-import { runOpenClaw } from "@/lib/openclaw/runner";
+import { runOpenClaw, spawnOpenClaw } from "@/lib/openclaw/runner";
+import { isOpenClawGatewayReachable } from "@/lib/openclaw/reachability";
 import { TEST_TELEGRAM_BOT_TOKEN } from "../helpers/telegram-fixtures";
 import type {
   BootstrapEvent,
@@ -38,6 +52,10 @@ import type {
 } from "@/lib/setup/install-tasks/types";
 
 const runOpenClawMock = vi.mocked(runOpenClaw);
+const spawnOpenClawMock = vi.mocked(spawnOpenClaw);
+const isOpenClawGatewayReachableMock = vi.mocked(isOpenClawGatewayReachable);
+const OPENCLAW_START_TIMEOUT_ENV =
+  "SCIENCESWARM_OPENCLAW_BOOTSTRAP_START_TIMEOUT_MS";
 
 async function makeRepo(): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scienceswarm-bootstrap-"));
@@ -82,6 +100,7 @@ describe("runBootstrap orchestrator", () => {
 
   beforeEach(async () => {
     repoRoot = await makeRepo();
+    delete process.env[OPENCLAW_START_TIMEOUT_ENV];
     runOpenClawMock.mockClear();
     runOpenClawMock.mockResolvedValue({
       ok: true,
@@ -89,9 +108,13 @@ describe("runBootstrap orchestrator", () => {
       stderr: "",
       code: 0,
     });
+    isOpenClawGatewayReachableMock.mockReset();
+    isOpenClawGatewayReachableMock.mockResolvedValue(true);
+    spawnOpenClawMock.mockClear();
   });
 
   afterEach(async () => {
+    delete process.env[OPENCLAW_START_TIMEOUT_ENV];
     await fs.rm(repoRoot, { recursive: true, force: true });
   });
 
@@ -362,9 +385,20 @@ describe("runBootstrap finalize ready flags", () => {
   beforeEach(async () => {
     repoRoot = await fs.mkdtemp(path.join(os.tmpdir(), "scienceswarm-finalize-"));
     await fs.writeFile(path.join(repoRoot, ".env"), "", { encoding: "utf8" });
+    delete process.env[OPENCLAW_START_TIMEOUT_ENV];
+    runOpenClawMock.mockClear();
+    runOpenClawMock.mockResolvedValue({
+      ok: true,
+      stdout: "",
+      stderr: "",
+      code: 0,
+    });
+    isOpenClawGatewayReachableMock.mockReset();
+    isOpenClawGatewayReachableMock.mockResolvedValue(true);
   });
 
   afterEach(async () => {
+    delete process.env[OPENCLAW_START_TIMEOUT_ENV];
     await fs.rm(repoRoot, { recursive: true, force: true });
   });
 
@@ -390,12 +424,12 @@ describe("runBootstrap finalize ready flags", () => {
     }
     const contents = await fs.readFile(path.join(repoRoot, ".env"), "utf8");
     expect(contents).toMatch(/^LLM_PROVIDER=local$/m);
-    expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:latest$/m);
+    expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:e4b$/m);
     // OpenClaw's Ollama provider plugin requires this sentinel to
     // register Ollama as an authenticated provider. Any value works;
     // "ollama-local" is the string the plugin's own error message
     // suggests. Without this, first agent call returns
-    // "Unknown model: ollama/gemma4:latest".
+    // "Unknown model: ollama/gemma4:e4b".
     expect(contents).toMatch(/^OLLAMA_API_KEY=ollama-local$/m);
   });
 
@@ -415,7 +449,7 @@ describe("runBootstrap finalize ready flags", () => {
     const contents = await fs.readFile(path.join(repoRoot, ".env"), "utf8");
     expect(contents).toMatch(/^OPENAI_API_KEY=sk-test-1234567890abcdef$/m);
     expect(contents).toMatch(/^LLM_PROVIDER=local$/m);
-    expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:latest$/m);
+    expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:e4b$/m);
     expect(contents).toMatch(/^OLLAMA_API_KEY=ollama-local$/m);
   });
 
@@ -435,7 +469,7 @@ describe("runBootstrap finalize ready flags", () => {
     const contents = await fs.readFile(path.join(repoRoot, ".env"), "utf8");
     expect(contents).toMatch(/^LLM_PROVIDER=openai$/m);
     expect(contents).not.toMatch(/^LLM_PROVIDER=local$/m);
-    expect(contents).not.toMatch(/^OLLAMA_MODEL=gemma4:latest$/m);
+    expect(contents).not.toMatch(/^OLLAMA_MODEL=gemma4:e4b$/m);
     expect(contents).not.toMatch(/^OLLAMA_API_KEY=/m);
   });
 
@@ -455,13 +489,13 @@ describe("runBootstrap finalize ready flags", () => {
     const contents = await fs.readFile(path.join(repoRoot, ".env"), "utf8");
     expect(contents).toMatch(/^LLM_PROVIDER=openai$/m);
     expect(contents).not.toMatch(/^LLM_PROVIDER=local$/m);
-    expect(contents).not.toMatch(/^OLLAMA_MODEL=gemma4:latest$/m);
+    expect(contents).not.toMatch(/^OLLAMA_MODEL=gemma4:e4b$/m);
   });
 
   it("backfills the OLLAMA_API_KEY sentinel when local provider is already configured", async () => {
     await fs.writeFile(
       path.join(repoRoot, ".env"),
-      "LLM_PROVIDER=local\nOLLAMA_MODEL=gemma4:latest\n",
+      "LLM_PROVIDER=local\nOLLAMA_MODEL=gemma4:e4b\n",
       "utf8",
     );
     const tasks: InstallTask[] = [
@@ -473,7 +507,7 @@ describe("runBootstrap finalize ready flags", () => {
     }
     const contents = await fs.readFile(path.join(repoRoot, ".env"), "utf8");
     expect(contents).toMatch(/^LLM_PROVIDER=local$/m);
-    expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:latest$/m);
+    expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:e4b$/m);
     expect(contents).toMatch(/^OLLAMA_API_KEY=ollama-local$/m);
   });
 
@@ -515,7 +549,7 @@ describe("runBootstrap finalize ready flags", () => {
     });
     expect(providerConfig.models).toContainEqual(
       expect.objectContaining({
-        id: "gemma4:latest",
+        id: "gemma4:e4b",
         reasoning: true,
       }),
     );
@@ -525,20 +559,166 @@ describe("runBootstrap finalize ready flags", () => {
         "set",
         "agents.defaults.models",
         JSON.stringify({
-          "ollama/gemma4:latest": {},
+          "ollama/gemma4:e4b": {},
           "ollama/gemma4": {},
+          "ollama/gemma4:latest": {},
         }),
         "--strict-json",
       ],
       { timeoutMs: 10_000 },
     ]);
     expect(modelCall).toEqual([
-      ["models", "set", "ollama/gemma4:latest"],
+      ["models", "set", "ollama/gemma4:e4b"],
       {
         timeoutMs: 10_000,
         extraEnv: { OLLAMA_API_KEY: "ollama-local" },
       },
     ]);
+  });
+
+  it("starts OpenClaw before emitting an ok summary", async () => {
+    process.env[OPENCLAW_START_TIMEOUT_ENV] = "1";
+    isOpenClawGatewayReachableMock.mockImplementation(async () =>
+      spawnOpenClawMock.mock.calls.length > 0
+    );
+    const tasks: InstallTask[] = [
+      fakeTask("openclaw", [{ status: "succeeded" }]),
+      fakeTask("ollama-gemma", [{ status: "succeeded" }]),
+    ];
+
+    const events: BootstrapStreamEvent[] = [];
+    for await (const event of runBootstrap({ handle: "h", repoRoot }, { tasks })) {
+      events.push(event);
+    }
+
+    const openclawEvents = events.filter(
+      (event) => event.type === "task" && event.task === "openclaw",
+    );
+    const gatewayEvents = events.filter(
+      (event) => event.type === "task" && event.task === "openclaw-gateway",
+    );
+    expect(openclawEvents.at(-1)).toMatchObject({ status: "succeeded" });
+    expect(gatewayEvents).toContainEqual(
+      expect.objectContaining({
+        status: "running",
+        detail: "Starting OpenClaw gateway…",
+      }),
+    );
+    expect(gatewayEvents.at(-1)).toMatchObject({
+      status: "succeeded",
+      detail: "OpenClaw gateway started.",
+    });
+    expect(spawnOpenClawMock).toHaveBeenCalledTimes(1);
+    expect(events.at(-1)).toMatchObject({
+      type: "summary",
+      status: "ok",
+    });
+  });
+
+  it("marks bootstrap partial when OpenClaw config succeeds but gateway start fails", async () => {
+    process.env[OPENCLAW_START_TIMEOUT_ENV] = "1";
+    isOpenClawGatewayReachableMock.mockResolvedValue(false);
+    const tasks: InstallTask[] = [
+      fakeTask("openclaw", [{ status: "succeeded" }]),
+      fakeTask("ollama-gemma", [{ status: "succeeded" }]),
+    ];
+
+    const events: BootstrapStreamEvent[] = [];
+    for await (const event of runBootstrap({ handle: "h", repoRoot }, { tasks })) {
+      events.push(event);
+    }
+
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "task",
+        task: "openclaw-gateway",
+        status: "failed",
+      }),
+    );
+    expect(
+      events.filter((event) => event.type === "task" && event.task === "openclaw").at(-1),
+    ).toMatchObject({ status: "succeeded" });
+    expect(events.at(-1)).toMatchObject({
+      type: "summary",
+      status: "partial",
+      failed: ["openclaw-gateway"],
+    });
+  });
+
+  it("normalizes provider-prefixed Ollama model refs before configuring OpenClaw", async () => {
+    await fs.writeFile(
+      path.join(repoRoot, ".env"),
+      "LLM_PROVIDER=local\nOLLAMA_MODEL=ollama/gemma4:e4b\n",
+      "utf8",
+    );
+    const tasks: InstallTask[] = [
+      fakeTask("openclaw", [{ status: "succeeded" }]),
+      fakeTask("ollama-gemma", [{ status: "succeeded" }]),
+    ];
+
+    for await (const _ of runBootstrap({ handle: "h", repoRoot }, { tasks })) {
+      void _;
+    }
+
+    const modelCall = runOpenClawMock.mock.calls.filter(
+      (call) => call[0][0] === "models" && call[0][1] === "set",
+    ).at(-1);
+    expect(modelCall).toEqual([
+      ["models", "set", "ollama/gemma4:e4b"],
+      {
+        timeoutMs: 10_000,
+        extraEnv: { OLLAMA_API_KEY: "ollama-local" },
+      },
+    ]);
+  });
+
+  it("uses the persisted default Ollama model when no explicit model is saved", async () => {
+    await fs.writeFile(
+      path.join(repoRoot, ".env"),
+      "SCIENCESWARM_DEFAULT_OLLAMA_MODEL=gemma4:e2b\n",
+      "utf8",
+    );
+    const tasks: InstallTask[] = [
+      fakeTask("openclaw", [{ status: "succeeded" }]),
+      fakeTask("ollama-gemma", [{ status: "succeeded" }]),
+    ];
+
+    for await (const _ of runBootstrap({ handle: "h", repoRoot }, { tasks })) {
+      void _;
+    }
+
+    const modelCall = runOpenClawMock.mock.calls.filter(
+      (call) => call[0][0] === "models" && call[0][1] === "set",
+    ).at(-1);
+    expect(modelCall?.[0]).toEqual(["models", "set", "ollama/gemma4:e2b"]);
+  });
+
+  it("falls back to process env for the pulled model when .env has no Ollama model", async () => {
+    const previousOllamaModel = process.env.OLLAMA_MODEL;
+    process.env.OLLAMA_MODEL = "gemma4:26b";
+    try {
+      const tasks: InstallTask[] = [
+        fakeTask("openclaw", [{ status: "succeeded" }]),
+        fakeTask("ollama-gemma", [{ status: "succeeded" }]),
+      ];
+
+      for await (const _ of runBootstrap({ handle: "h", repoRoot }, { tasks })) {
+        void _;
+      }
+
+      const contents = await fs.readFile(path.join(repoRoot, ".env"), "utf8");
+      expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:26b$/m);
+      const modelCall = runOpenClawMock.mock.calls.filter(
+        (call) => call[0][0] === "models" && call[0][1] === "set",
+      ).at(-1);
+      expect(modelCall?.[0]).toEqual(["models", "set", "ollama/gemma4:26b"]);
+    } finally {
+      if (previousOllamaModel === undefined) {
+        delete process.env.OLLAMA_MODEL;
+      } else {
+        process.env.OLLAMA_MODEL = previousOllamaModel;
+      }
+    }
   });
 
   it("does NOT write AGENT_BACKEND when the openclaw task failed", async () => {
@@ -611,7 +791,7 @@ describe("runBootstrap finalize ready flags", () => {
       const contents = await fs.readFile(path.join(repoRoot, ".env"), "utf8");
       expect(contents).toMatch(/^AGENT_BACKEND=openclaw$/m);
       expect(contents).toMatch(/^LLM_PROVIDER=local$/m);
-      expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:latest$/m);
+      expect(contents).toMatch(/^OLLAMA_MODEL=gemma4:e4b$/m);
     });
 
     releaseDockerWarmup?.();
